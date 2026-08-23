@@ -1919,10 +1919,12 @@ main{padding:16px;max-width:1100px;margin:0 auto}
 }
 .bajas-cuerpo>.h-label{padding-top:.6rem;line-height:1.4}
 .baja-row{
-  display:flex;align-items:center;gap:.6rem;
+  display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;
   border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;
 }
-.baja-nombre{flex:1 1 auto;font-weight:600;color:var(--ink-soft)}
+.baja-nombre{flex:1 1 120px;min-width:0;font-weight:600;color:var(--ink-soft)}
+.baja-row .btn.small{white-space:nowrap}
+.baja-row .btn.small.ok{border-color:var(--ok);color:var(--ok)}
 .baja-row .del{
   background:none;border:none;color:var(--bad);
   font-size:1.05rem;font-weight:700;padding:4px 8px;

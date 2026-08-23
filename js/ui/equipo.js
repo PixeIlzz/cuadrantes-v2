@@ -112,6 +112,49 @@ function filaBaja(w) {
   nom.textContent = w.name;
   if (w.full_name) nom.title = w.full_name;
 
+  /* Datos personales también aquí: lo normal es descubrir que a alguien le
+     faltaba el NIF cuando ya se ha ido y hace falta su PDF. Sin esto habría
+     que reactivarlo, rellenarlo y volver a darle de baja. */
+  const datosBtn = document.createElement('button');
+  datosBtn.type = 'button';
+  datosBtn.className = 'btn small';
+  const pintaDatosBaja = () => {
+    const completo = !!(w.full_name && w.nif);
+    datosBtn.textContent = completo ? 'Datos ✓' : 'Datos';
+    datosBtn.classList.toggle('ok', completo);
+    datosBtn.title = completo
+      ? (w.full_name + ' · ' + w.nif)
+      : 'Faltan datos legales: el PDF de su registro saldría incompleto';
+  };
+  pintaDatosBaja();
+  datosBtn.addEventListener('click', async () => {
+    const r = await pedirDatos('Datos personales de ' + w.name, [
+      {
+        clave: 'full_name', etiqueta: 'Nombre y apellidos', valor: w.full_name || '',
+        placeholder: 'María López García', maxLength: 80,
+        nota: 'Como figura en el contrato. Es el nombre que sale en el PDF y el CSV.',
+      },
+      {
+        clave: 'nif', etiqueta: 'NIF o NIE', valor: w.nif || '',
+        placeholder: '00000000A', maxLength: 12, transformar: (x) => x.toUpperCase(),
+      },
+      {
+        clave: 'nss', etiqueta: 'Nº Seguridad Social', valor: w.nss || '',
+        placeholder: '281234567840', maxLength: 15,
+        nota: 'Opcional. Número de afiliación del trabajador.',
+      },
+    ], { nota: 'Está de baja. Sus datos se conservan para poder emitir su registro de jornada.' });
+    if (r === null) return;
+    try {
+      await actualizarTrabajador(w.id, {
+        full_name: r.full_name || null, nif: r.nif || null, nss: r.nss || null,
+      });
+      w.full_name = r.full_name; w.nif = r.nif; w.nss = r.nss;
+      pintaDatosBaja();
+      toast('Datos guardados');
+    } catch (err) { toast(err.message); }
+  });
+
   const alta = document.createElement('button');
   alta.type = 'button';
   alta.className = 'btn small';
@@ -136,7 +179,7 @@ function filaBaja(w) {
   del.title = 'Eliminar definitivamente (solo si no tiene fichajes)';
   del.addEventListener('click', () => eliminarDelTodo(w));
 
-  row.append(nom, alta, del);
+  row.append(nom, datosBtn, alta, del);
   return row;
 }
 

@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-08-23 · v96 · migración SQL 56
+**Última actualización:** 2026-08-23 · v97 · migración SQL 57
 
 ---
 
@@ -412,9 +412,9 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v96 |
-| Service worker (`sw.js` → `VERSION`) | v96 |
-| Migración SQL | 56 (**56 pendiente; 44–55 ya ejecutadas**) |
+| App (`js/version.js` → `APP_VERSION`) | v97 |
+| Service worker (`sw.js` → `VERSION`) | v97 |
+| Migración SQL | 57 (**56 y 57 pendientes; 44–55 ya ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
 El fichaje se abre con `fichaje_activo(negocio) OR soy_probador()` desde la
@@ -427,15 +427,17 @@ migración 44 (el `OR` es la transición; ver pendiente 2).
 así que el trigger que impide borrar a un trabajador con fichajes ya existe
 en la base.
 
-**Pendiente: ejecutar la 056 y desplegar la v96.** Cierra lo que la 055 dejó a
-medias — ver «La baja saca de los cuadrantes» más abajo. Mientras no esté, la
-baja marca `active=false` pero el trabajador sigue colocado en las semanas
-futuras ya montadas y `copy_week` lo reintroduce al copiar una semana.
+**Pendiente: ejecutar la 056 y la 057, y desplegar la v97.** Cierran lo que la
+055 dejó a medias — ver «La baja saca de los cuadrantes» y «Datos legales de
+las bajas» más abajo.
 
-⚠ **La v96 NO se puede desplegar antes que la 056**: `darDeBajaTrabajador()`
+⚠ **La v96/v97 NO se pueden desplegar antes que la 056**: `darDeBajaTrabajador()`
 llama a `baja_trabajador()`, que solo existe a partir de esa migración. Si se
 sube la app primero, dar de baja falla con un error de RPC inexistente. Es el
 orden inverso al de la v95, donde la app degradaba sola.
+
+La 057 no tiene ese problema (solo relaja un filtro), pero sin ella el PDF de
+un dado de baja sale sin NIF ni NSS.
 
 En producción: **v77**, migraciones hasta la **43**. Revisión de seguridad
 aplicada (42 y 43) y **cero dependencias de CDN**: las cuatro librerías viven en
@@ -528,6 +530,23 @@ El backend nunca fue el problema: `kiosco_estado`, `kiosco_workers`,
   el mismo fallo que ya se arregló en el cuadrante del gestor: pintaba `?` en
   el sitio de quien se fue, en semanas pasadas donde sí había trabajado. Solo
   se usa para poner nombre a asignaciones, nunca como lista de asignables.
+
+### Datos legales de las bajas (v97 · migración 57)
+
+La baja **no toca ninguna columna**: NIF, NSS y nombre legal siguen guardados
+intactos. Pero `equipo_datos_legales()` llevaba `and w.active`, y como la
+migración 42 cerró esas dos columnas al cliente y dejó esa RPC como **única
+vía de lectura**, el PDF y el CSV de un dado de baja salían con **NIF y Nº S.S.
+en blanco**. El dato estaba, pero el documento legal salía incompleto justo
+para quien ya no trabaja allí — que es de quien más probablemente te lo pidan.
+
+El filtro no protegía nada: la función ya comprueba `is_manager`, y un gestor
+puede ver los datos legales de su propia gente esté de alta o de baja. Venía de
+antes de que la baja blanda existiera de verdad.
+
+Además, la fila de Bajas en Equipo lleva ahora su botón de **Datos**: lo normal
+es descubrir que a alguien le faltaba el NIF cuando ya se ha ido y hace falta
+su PDF. Sin eso habría que reactivarlo, rellenarlo y volver a darle de baja.
 
 > En v68 se unificaron las dos versiones (la app iba por v67 y el SW por v50) en un
 > único número visible en pantalla. Antes la versión de app no constaba en ningún
