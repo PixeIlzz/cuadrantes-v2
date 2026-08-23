@@ -188,22 +188,38 @@ async function pintarRegistro(cont) {
 /* ---- Mis correcciones: pendientes y las últimas resueltas ---- */
 const ESTADO_CORR = { pending: 'Pendiente', approved: 'Aprobada', denied: 'Denegada' };
 
+/* Plegado y recordando el estado entre repintados: la lista solo crece y
+   con muchas correcciones empujaba el registro fuera de la pantalla. Lo
+   que importa —cuántas están pendientes— se lee en la cabecera sin abrir. */
+let corrAbierto = false;
+
 async function pintarCorrecciones(cont) {
   let lista = [];
   try {
     lista = (await misSolicitudes()).filter((s) => s.type === 'timefix');
   } catch (_) { return; }
 
-  // Todas las pendientes, y solo las 3 últimas ya resueltas
+  // Todas las pendientes, y las 10 últimas ya resueltas
   const pendientes = lista.filter((s) => s.status === 'pending');
-  const resueltas = lista.filter((s) => s.status !== 'pending').slice(0, 3);
+  const resueltas = lista.filter((s) => s.status !== 'pending').slice(0, 10);
   const mostrar = [...pendientes, ...resueltas];
   if (mostrar.length === 0) { cont.innerHTML = ''; return; }
 
-  const panel = document.createElement('div');
-  panel.className = 'panel';
-  const tit = document.createElement('h2');
-  tit.textContent = 'Mis correcciones';
+  const panel = document.createElement('details');
+  panel.className = 'panel corr-panel';
+  panel.open = corrAbierto;
+  panel.addEventListener('toggle', () => { corrAbierto = panel.open; });
+
+  const tit = document.createElement('summary');
+  tit.className = 'corr-sumario';
+  const et = document.createElement('span');
+  et.textContent = 'Mis correcciones';
+  const cuenta = document.createElement('span');
+  cuenta.className = 'corr-cuenta' + (pendientes.length > 0 ? ' hay' : '');
+  cuenta.textContent = pendientes.length > 0
+    ? pendientes.length + (pendientes.length === 1 ? ' pendiente' : ' pendientes')
+    : mostrar.length + (mostrar.length === 1 ? ' resuelta' : ' resueltas');
+  tit.append(et, cuenta);
   panel.appendChild(tit);
 
   for (const s of mostrar) {

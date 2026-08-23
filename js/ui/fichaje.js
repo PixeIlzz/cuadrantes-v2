@@ -159,6 +159,7 @@ function totalTrabajado(fichajes) { return segAHMS(totalSeg(fichajes)); }
 //  GESTOR
 // ==========================================================
 let equipoCache = [];
+let bajasCache = [];      // dados de baja: su registro se conserva y se exporta
 
 export async function abrirFichajeGestor() {
   if (detEstadoTimer) { clearInterval(detEstadoTimer); detEstadoTimer = null; }
@@ -168,7 +169,9 @@ export async function abrirFichajeGestor() {
   if (!canalGestor && ctx.business) canalGestor = suscribirFichajes(ctx.business.id, onCambioGestor);
   cont.innerHTML = '<span class="empty-note">Cargando…</span>';
   try {
-    equipoCache = await listarEquipo();
+    const todos = await listarEquipo({ incluirBajas: true });
+    equipoCache = todos.filter((w) => w.active !== false);
+    bajasCache  = todos.filter((w) => w.active === false);
     await pintarEquipoHoy(cont);
   } catch (err) {
     cont.innerHTML = '<span class="empty-note">' + esc(err.message) + '</span>';
@@ -223,9 +226,66 @@ async function pintarEquipoHoy(cont) {
   }
   cont.appendChild(lista);
 
+  /* Gente dada de baja. Ya no ficha, así que no pinta en "Hoy", pero su
+     registro de jornada se conserva cuatro años y hay que poder sacarlo:
+     sin esta puerta el PDF de quien se fue quedaba inalcanzable. */
+  if (bajasCache.length > 0) cont.appendChild(seccionBajasRegistro());
+
   actualizarEquipoHoy();
   if (equipoTimer) clearInterval(equipoTimer);
   equipoTimer = setInterval(actualizarEquipoHoy, 1000);
+}
+
+/* Bajas, plegado: es consulta ocasional y no debe estorbar a "Hoy" */
+let bajasRegAbierto = false;
+
+function seccionBajasRegistro() {
+  const caja = document.createElement('div');
+  caja.className = 'bajas-caja';
+
+  const cab = document.createElement('button');
+  cab.type = 'button';
+  cab.className = 'bajas-cab';
+  const pintaCab = () => {
+    cab.textContent = (bajasRegAbierto ? '▾ ' : '▸ ') + 'Bajas (' + bajasCache.length + ')';
+    cab.setAttribute('aria-expanded', bajasRegAbierto ? 'true' : 'false');
+  };
+  pintaCab();
+
+  const cuerpo = document.createElement('div');
+  cuerpo.className = 'bajas-cuerpo';
+  cuerpo.hidden = !bajasRegAbierto;
+
+  const nota = document.createElement('div');
+  nota.className = 'h-label';
+  nota.textContent = 'Ya no forman parte del equipo. Su registro se conserva: '
+                   + 'ábrelo para consultarlo o exportar el PDF y el CSV.';
+  cuerpo.appendChild(nota);
+
+  for (const w of bajasCache) {
+    const row = document.createElement('div');
+    row.className = 'baja-row';
+    const nom = document.createElement('span');
+    nom.className = 'baja-nombre';
+    nom.textContent = w.name;
+    if (w.full_name) nom.title = w.full_name;
+    const ver = document.createElement('button');
+    ver.type = 'button';
+    ver.className = 'btn small';
+    ver.textContent = 'Ver registro';
+    ver.addEventListener('click', () => abrirDetalleEmpleado(w));
+    row.append(nom, ver);
+    cuerpo.appendChild(row);
+  }
+
+  cab.addEventListener('click', () => {
+    bajasRegAbierto = !bajasRegAbierto;
+    cuerpo.hidden = !bajasRegAbierto;
+    pintaCab();
+  });
+
+  caja.append(cab, cuerpo);
+  return caja;
 }
 
 /* Actualiza color y timer de sesión de cada tarjeta de "Hoy" */
@@ -292,13 +352,22 @@ async function pintarDetalle() {
   cab.append(volver, nom);
   cont.appendChild(cab);
 
-  // Estado actual del empleado
-  const box = document.createElement('div');
-  box.className = 'reg-estado'; box.id = 'det-estado';
-  box.innerHTML = '<div class="re-fecha"></div><div class="re-timer">00:00:00</div>'
-    + '<div class="re-estado-txt">Comprobando\u2026</div><div class="re-sub"></div>';
-  cont.appendChild(box);
-  rellenarEstadoDetalle();
+  /* Estado en vivo solo si sigue de alta: a quien est\u00e1 de baja no le queda
+     jornada en curso, y un contador corriendo ah\u00ed solo confunde. */
+  if (detWorker.active === false) {
+    const av = document.createElement('div');
+    av.className = 'note';
+    av.textContent = 'Dado de baja. No ficha, pero su registro se conserva y se '
+                   + 'puede exportar.';
+    cont.appendChild(av);
+  } else {
+    const box = document.createElement('div');
+    box.className = 'reg-estado'; box.id = 'det-estado';
+    box.innerHTML = '<div class="re-fecha"></div><div class="re-timer">00:00:00</div>'
+      + '<div class="re-estado-txt">Comprobando\u2026</div><div class="re-sub"></div>';
+    cont.appendChild(box);
+    rellenarEstadoDetalle();
+  }
 
   // Árbol del registro: Año > Mes > Semana > Día, con export en cada nivel
   const tit = document.createElement('h3');

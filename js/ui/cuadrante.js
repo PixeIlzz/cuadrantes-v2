@@ -164,7 +164,11 @@ async function cargar(startIso) {
   setSync('');
   $('grid').innerHTML = '<span class="empty-note">Cargando semana…</span>';
   try {
-    equipo = await listarEquipo();
+    /* Con las bajas incluidas: una semana ya publicada puede tener colocado
+       a alguien que después se fue, y sin su ficha el cuadrante lo pintaba
+       como "?". Se resuelve el nombre, pero no sale en la tira lateral: no
+       se le puede asignar nada nuevo (ver renderStrip). */
+    equipo = await listarEquipo({ incluirBajas: true });
     semana = await obtenerOCrearSemana(startIso);
 
     const cfg = semana.config_snapshot || {};
@@ -262,7 +266,8 @@ function renderStrip() {
   all.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', ALL_ID));
   strip.appendChild(all);
 
-  for (const w of equipo) {
+  // Solo gente de alta: a quien está de baja no se le asignan turnos nuevos
+  for (const w of equipo.filter((x) => x.active !== false)) {
     const used = usedShifts(w.id);
     const vac = vacInWeek(w);
     const card = document.createElement('div');

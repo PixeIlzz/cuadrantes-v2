@@ -1,6 +1,11 @@
 // Diálogo de confirmación propio de la app (estilo modal v1).
+/* soloAceptar: sin botón de cancelar. Para avisar de algo que no se puede
+   hacer, donde ofrecer "Cancelar" sugiere que había una alternativa. */
 export function confirmar(mensaje, opciones = {}) {
-  const { textoOk = 'Sí', textoNo = 'Cancelar', peligro = false } = opciones;
+  const {
+    textoOk = 'Sí', textoNo = 'Cancelar',
+    peligro = false, soloAceptar = false,
+  } = opciones;
 
   return new Promise((resolve) => {
     const bg = document.createElement('div');
@@ -33,7 +38,8 @@ export function confirmar(mensaje, opciones = {}) {
     bg.addEventListener('click', (e) => { if (e.target === bg) cerrar(false); });
     document.addEventListener('keydown', porTeclado);
 
-    fila.append(btnNo, btnOk);
+    if (soloAceptar) fila.append(btnOk);
+    else fila.append(btnNo, btnOk);
     caja.append(p, fila);
     bg.appendChild(caja);
     document.body.appendChild(bg);

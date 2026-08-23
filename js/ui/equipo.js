@@ -3,12 +3,15 @@ import { toast } from './toast.js';
 import {
   listarEquipo, crearTrabajador, actualizarTrabajador, borrarTrabajador,
   crearVacacion, actualizarVacacion, borrarVacacion, resetearPin,
+  darDeBajaTrabajador, reactivarTrabajador, resumenRegistro,
 } from '../data/equipo.js';
 import { generarCodigo, codigoVivo } from '../data/invitaciones.js';
 import { confirmar, pedirDatos } from './confirmar.js';
 
-let equipo = [];      // caché en memoria de la última carga
+let equipo = [];      // caché en memoria de la última carga (solo de alta)
+let bajas = [];       // dados de baja: su registro de jornada se conserva
 let cargado = false;
+let bajasAbierto = false;
 
 const $ = (id) => document.getElementById(id);
 
@@ -24,7 +27,9 @@ export async function abrirEquipo() {
   const list = $('worker-list');
   if (!cargado) list.innerHTML = '<span class="empty-note">Cargando equipo…</span>';
   try {
-    equipo = await listarEquipo();
+    const todos = await listarEquipo({ incluirBajas: true });
+    equipo = todos.filter((w) => w.active !== false);
+    bajas  = todos.filter((w) => w.active === false);
     cargado = true;
     render();
   } catch (err) {
@@ -54,9 +59,122 @@ function render() {
   list.innerHTML = '';
   if (equipo.length === 0) {
     list.innerHTML = '<span class="empty-note">Sin trabajadores todavía. Añade el primero arriba.</span>';
+  } else {
+    for (const w of equipo) list.append(...filaTrabajador(w));
+  }
+  if (bajas.length > 0) list.appendChild(seccionBajas());
+}
+
+/* Bajas: plegado, porque es consulta ocasional y no puede estorbar a la
+   lista de todos los días. Se conservan porque su registro de jornada hay
+   que guardarlo cuatro años; se exporta desde Registro de jornada. */
+function seccionBajas() {
+  const caja = document.createElement('div');
+  caja.className = 'bajas-caja';
+
+  const cab = document.createElement('button');
+  cab.type = 'button';
+  cab.className = 'bajas-cab';
+  const pintaCab = () => {
+    cab.textContent = (bajasAbierto ? '▾ ' : '▸ ') + 'Bajas (' + bajas.length + ')';
+    cab.setAttribute('aria-expanded', bajasAbierto ? 'true' : 'false');
+  };
+  pintaCab();
+
+  const cuerpo = document.createElement('div');
+  cuerpo.className = 'bajas-cuerpo';
+  cuerpo.hidden = !bajasAbierto;
+
+  const nota = document.createElement('div');
+  nota.className = 'h-label';
+  nota.textContent = 'No salen en cuadrantes ni en fichaje. Su registro de jornada '
+                   + 'se conserva y se exporta desde Registro de jornada.';
+  cuerpo.appendChild(nota);
+
+  for (const w of bajas) cuerpo.appendChild(filaBaja(w));
+
+  cab.addEventListener('click', () => {
+    bajasAbierto = !bajasAbierto;
+    cuerpo.hidden = !bajasAbierto;
+    pintaCab();
+  });
+
+  caja.append(cab, cuerpo);
+  return caja;
+}
+
+function filaBaja(w) {
+  const row = document.createElement('div');
+  row.className = 'baja-row';
+
+  const nom = document.createElement('span');
+  nom.className = 'baja-nombre';
+  nom.textContent = w.name;
+  if (w.full_name) nom.title = w.full_name;
+
+  const alta = document.createElement('button');
+  alta.type = 'button';
+  alta.className = 'btn small';
+  alta.textContent = 'Reactivar';
+  alta.addEventListener('click', async () => {
+    try {
+      await reactivarTrabajador(w.id);
+      bajas = bajas.filter((x) => x.id !== w.id);
+      equipo.push({ ...w, active: true });
+      equipo.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+      render();
+      toast(w.name + ' vuelve a estar de alta');
+    } catch (err) { toast(err.message); }
+  });
+
+  /* Eliminar del todo solo si no tiene ni un fichaje. Si tiene, el trigger
+     de la migración 55 lo rechaza igualmente: esto solo evita ofrecer un
+     botón que va a fallar. */
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'del'; del.textContent = '✕';
+  del.title = 'Eliminar definitivamente (solo si no tiene fichajes)';
+  del.addEventListener('click', () => eliminarDelTodo(w));
+
+  row.append(nom, alta, del);
+  return row;
+}
+
+async function eliminarDelTodo(w) {
+  let resumen;
+  try { resumen = await resumenRegistro(w.id); }
+  catch (err) { toast(err.message); return; }
+
+  if (resumen.fichajes > 0) {
+    await confirmar(
+      w.name + ' tiene ' + resumen.fichajes + ' fichajes registrados' + periodo(resumen)
+      + '. No se pueden eliminar: son registro de jornada y hay obligación de '
+      + 'conservarlo cuatro años. Se queda de baja, que es lo correcto.',
+      { textoOk: 'Entendido', soloAceptar: true });
     return;
   }
-  for (const w of equipo) list.append(...filaTrabajador(w));
+
+  const ok = await confirmar(
+    w.name + ' no tiene ningún fichaje registrado, así que no hay nada que '
+    + 'conservar. Se eliminará por completo, junto con sus vacaciones y su '
+    + 'sitio en los cuadrantes. ¿Seguro?',
+    { textoOk: 'Eliminar', peligro: true });
+  if (!ok) return;
+
+  try {
+    await borrarTrabajador(w.id);
+    bajas = bajas.filter((x) => x.id !== w.id);
+    render();
+    toast(w.name + ' eliminado');
+  } catch (err) { toast(err.message); }
+}
+
+function periodo(r) {
+  if (!r.primero) return '';
+  const f = (s) => new Date(s).toLocaleDateString('es-ES');
+  return r.ultimo && r.ultimo !== r.primero
+    ? ' (del ' + f(r.primero) + ' al ' + f(r.ultimo) + ')'
+    : ' (' + f(r.primero) + ')';
 }
 
 function filaTrabajador(w) {
@@ -134,21 +252,50 @@ function filaTrabajador(w) {
   vacBtn.textContent = '🏖 ' + w.vacs.length;
   vacBtn.title = 'Vacaciones';
 
-  // Borrar con confirmación en dos toques (como la v1)
+  /* Dar de baja, NO borrar. Antes esta ✕ hacía un DELETE que se llevaba en
+     cascada todos sus fichajes —registro de jornada de conservación
+     obligatoria durante cuatro años— y el aviso solo hablaba de cuadrantes.
+     Ahora, si tiene fichajes, la única salida es la baja; si no tiene
+     ninguno (alta equivocada), se ofrece eliminarlo de verdad. */
   const del = document.createElement('button');
   del.type = 'button';
-  del.className = 'del'; del.textContent = '✕'; del.title = 'Eliminar trabajador';
+  del.className = 'del'; del.textContent = '✕'; del.title = 'Dar de baja';
   del.addEventListener('click', async () => {
+    let resumen = null;
+    try { resumen = await resumenRegistro(w.id); }
+    catch (_) { resumen = null; }          // sin dato, se asume que hay registro
+
+    if (resumen && resumen.fichajes === 0) {
+      const ok = await confirmar(
+        w.name + ' no tiene ningún fichaje registrado, así que no hay registro de '
+        + 'jornada que conservar. Se eliminará por completo y desaparecerá de todos '
+        + 'los cuadrantes, incluidos los ya publicados. ¿Seguro?',
+        { textoOk: 'Eliminar', peligro: true });
+      if (!ok) return;
+      try {
+        await borrarTrabajador(w.id);
+        equipo = equipo.filter((x) => x.id !== w.id);
+        render();
+        toast(w.name + ' eliminado');
+      } catch (err) { toast(err.message); }
+      return;
+    }
+
+    const cuantos = resumen ? resumen.fichajes + ' fichajes' + periodo(resumen) : 'sus fichajes';
     const ok = await confirmar(
-      'Se eliminará a ' + w.name + ' del equipo y desaparecerá de todos los cuadrantes '
-      + 'en los que esté colocado, incluidos los ya publicados. ¿Seguro?',
-      { textoOk: 'Eliminar', peligro: true });
+      'Se dará de baja a ' + w.name + ': deja de aparecer en los cuadrantes nuevos, '
+      + 'en el fichaje y en la lista de hoy.\n\n'
+      + 'Sus ' + cuantos + ' NO se borran: son registro de jornada y hay obligación '
+      + 'de conservarlo cuatro años. Podrás consultarlo y exportarlo en Registro de '
+      + 'jornada, y reactivarlo desde Bajas si vuelve. ¿Continuar?',
+      { textoOk: 'Dar de baja', peligro: true });
     if (!ok) return;
     try {
-      await borrarTrabajador(w.id);
+      await darDeBajaTrabajador(w.id);
       equipo = equipo.filter((x) => x.id !== w.id);
+      bajas.push({ ...w, active: false });
       render();
-      toast(w.name + ' eliminado');
+      toast(w.name + ' dado de baja');
     } catch (err) { toast(err.message); }
   });
 

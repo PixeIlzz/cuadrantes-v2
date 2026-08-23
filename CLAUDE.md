@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-08-19 · v73 · migración SQL 39
+**Última actualización:** 2026-08-23 · v95 · migración SQL 55
 
 ---
 
@@ -205,7 +205,9 @@ Tareas diarias.
 
 ### Equipo
 Alta/baja de trabajadores, turnos por semana, vacaciones, invitaciones por código,
-NIF por diálogo modal.
+NIF por diálogo modal. **La baja no borra** (`active = false`) y las bajas viven
+en su propio bloque plegado, desde donde se reactivan — ver «Conservación del
+registro de jornada» en el apartado 7.
 
 ### Empleado
 Su cuadrante, "hoy", mis turnos, próximos turnos, solicitudes (cambios, vacaciones),
@@ -292,8 +294,13 @@ crear negocios sin código.
     a atender. Con un aviso que se lo explica.
   - Como el empleado puede quedarse sin esa pestaña, **el estado de sus correcciones
     vive en «Mi registro»** (panel «Mis correcciones»): pendientes con botón de retirar,
-    y las 3 últimas resueltas con la respuesta del gestor. Esa pantalla no depende del
+    y las 10 últimas resueltas con la respuesta del gestor. Esa pantalla no depende del
     interruptor.
+  - Ese panel es **plegable y nace cerrado** (v95). Era una lista plana que solo
+    crecía y acababa empujando el registro fuera de la pantalla. Lo que importa
+    —cuántas hay pendientes— se lee en la cabecera sin abrirlo, y por eso se pudo
+    subir el historial de 3 a 10. El estado abierto/cerrado se recuerda entre
+    repintados, que si no se cerraba solo al retirar una corrección.
   - **Aisladas en `resolve_timefix`**: `resolve_request` (vacaciones) no se toca.
   - Trazabilidad: al aprobar, el fichaje se escribe con `origen: 'gestor'` **y**
     `time_entries.request_id` apuntando a la solicitud, así `time_entry_audit` recoge
@@ -335,13 +342,29 @@ v73: el árbol del registro pedía el rango `hasta = hoy.toISOString()` y los
 fichajes de esa madrugada se caían fuera —desaparecía la semana entera—. Para una
 fecha del calendario, `diaDe()` de [data/fichaje.js](js/data/fichaje.js), que
 resuelve en la zona del negocio. `toISOString()` solo vale para instantes
-completos que van a la base de datos. Quedan dos casos iguales sin arreglar, en
-[data/avisos.js:15](js/data/avisos.js:15) y [ui/avisos.js:86](js/ui/avisos.js:86):
-un aviso caducado se ve una hora de más.
+completos que van a la base de datos. Los dos casos que quedaban en avisos
+([data/avisos.js](js/data/avisos.js) y [ui/avisos.js](js/ui/avisos.js)) ya usan
+`isoDe()`.
 
 **RPC de Postgres.** Devolver los errores **como datos JSONB**, nunca con
 `raise exception`: la excepción revierte la transacción y se pierden efectos que
 deben persistir, como el contador de intentos de PIN.
+
+**`ON DELETE CASCADE` bajo un botón de la interfaz.** Un `delete` de una fila
+que parece inocente —un trabajador— puede arrastrar en cascada datos de
+conservación obligatoria. Pasó con `workers` → `time_entries` y estuvo así
+meses: el botón existía, el aviso hablaba de otra cosa y nadie lo habría notado
+hasta que hiciera falta el registro. **Antes de poner un borrado en la
+interfaz, mirar qué cuelga de esa fila con `ON DELETE CASCADE`.** Y si hay algo
+que hay que conservar, la protección va en la base de datos (trigger), no en el
+diálogo de confirmación: la interfaz se puede rodear.
+
+**Un `count()` desde el cliente no es de fiar si la RLS lo filtra.** Contar
+`time_entries` para decidir si se puede borrar algo daba CERO cuando el negocio
+tenía el fichaje apagado, porque la política lo condiciona a
+`fichaje_activo(negocio) or soy_probador()`. Cero por falta de permiso y cero
+porque no hay nada son indistinguibles desde fuera. Para decisiones
+destructivas, contar en una función `SECURITY DEFINER`.
 
 **Cambiar el tipo de retorno de una función** exige `DROP FUNCTION` antes;
 `CREATE OR REPLACE` falla.
@@ -389,38 +412,79 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v94 |
-| Service worker (`sw.js` → `VERSION`) | v94 |
-| Migración SQL | 54 (**52, 53 y 54 pendientes**) |
+| App (`js/version.js` → `APP_VERSION`) | v95 |
+| Service worker (`sw.js` → `VERSION`) | v95 |
+| Migración SQL | 55 (**52, 53, 54 y 55 pendientes**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
-Todo el módulo de fichaje está tras `soy_probador()` mientras se prueba en real.
+El fichaje se abre con `fichaje_activo(negocio) OR soy_probador()` desde la
+migración 44 (el `OR` es la transición; ver pendiente 2).
 
-### Dónde nos quedamos (2026-08-19)
-
-En producción y funcionando: **v75**, migraciones hasta la **41** ejecutadas.
-Push rotado y con la Edge Function validando cabecera. Árbol del registro en una
-sola petición. Cierre automático activado y en observación.
+### Dónde nos quedamos (2026-08-23)
 
 En producción: **v77**, migraciones hasta la **43**. Revisión de seguridad
 aplicada (42 y 43) y **cero dependencias de CDN**: las cuatro librerías viven en
 `js/vendor/` y se cachean en el service worker, así que la PWA ya arranca sin
 conexión.
 
-**Sin ejecutar ni desplegar: la migración 44 y la v78** — el fichaje por negocio
-en vez de por persona. Van juntas y **no abren el fichaje a nadie nuevo**.
+**Sin ejecutar ni desplegar: de la migración 44 en adelante, y de la v78 en
+adelante.** Ninguna abre el fichaje a nadie nuevo.
 
 Lo primero al retomar:
 
+- **Ejecutar la 55 y desplegar la v95** (ver más abajo). Cierra un agujero por
+  el que la ✕ de Equipo destruía el registro de jornada de quien se iba. Va
+  antes que nada: mientras no esté, cada baja de un trabajador es una pérdida
+  de datos irreversible.
 - **El PDF y el CSV con datos reales** (pendiente 1). Sigue sin hacerse nunca, y
   ahora que el cierre automático lleva días funcionando el registro debería estar
   limpio por primera vez. Es lo que desbloquea todo lo demás.
 - Ejecutar la **44** y desplegar la **v78**. Después, y solo después del PDF,
   encender el interruptor de Ajustes → Registro de jornada.
+- **Comprobar que el respaldo semanal está vivo** (migración 50): que el job de
+  `pg_cron` corrió el último domingo y que el repositorio privado tiene su
+  archivo. Es la única copia que cubre los cuatro años y nunca se ha verificado.
 - **Probar el alta de negocio de punta a punta** con un email de prueba: crear
   cuenta, poner nombre, entrar como gestor, invitar a alguien. Es el recorrido
   que hará cada cliente nuevo y nunca se ha ejecutado.
 - Comprobar qué hizo el cierre automático (`where origen = 'auto'`).
+
+### Conservación del registro de jornada (v95 · migración 55)
+
+La ✕ de la pestaña Equipo hacía un `DELETE` sobre `workers`, y
+`time_entries.worker_id` tiene `ON DELETE CASCADE`: **dar de baja a quien se iba
+del bar destruía su registro de jornada entero**, el que hay obligación de
+conservar cuatro años. El diálogo solo avisaba de que desaparecería de los
+cuadrantes, así que nadie que pulsara ahí podía saber lo que estaba borrando.
+Y `workers.active` existía y `listarEquipo()` ya lo filtraba: la baja blanda
+estaba a medio construir y sin nada que la activara.
+
+Cómo queda:
+
+- **La baja es `active = false`**, no un borrado. Deja de salir en cuadrantes
+  nuevos, fichaje y "hoy"; su registro se conserva.
+- **Un trigger impide el `DELETE` de un trabajador con fichajes.** La protección
+  va en la base de datos y no solo en la interfaz, para que no la pueda saltar
+  ni un camino nuevo del código ni un descuido en el SQL Editor.
+- Borrar de verdad solo se ofrece si tiene **cero** fichajes (alta equivocada).
+- `time_entries.profile_id` pasa de `CASCADE` a **`SET NULL`**: borrar una cuenta
+  ya no se lleva sus fichajes. El vínculo legal es `worker_id`.
+- Eliminar una empresa y borrar las demos **siguen pudiendo**: se eximen con la
+  marca de transacción `app.borrado_empresa`, que solo ponen esas dos funciones.
+  El borrado de empresa ya tenía sus dos confirmaciones (migración 48).
+- **Dos sitios nuevos con las bajas**, ambos plegados: Equipo (reactivar) y
+  Registro de jornada (abrir su registro y exportar PDF/CSV). El segundo no es
+  opcional: sin él, el PDF de quien se fue quedaba inalcanzable, porque al
+  registro se llegaba solo clicando la tarjeta de "hoy".
+- El cuadrante carga el equipo **con las bajas** para resolver nombres en semanas
+  ya publicadas —antes habría pintado `?`—, pero la tira lateral las filtra, así
+  que no se les asignan turnos nuevos.
+
+**`worker_registro_resumen()` es RPC y no un `count()` desde el cliente** a
+propósito: la RLS de `time_entries` está condicionada a
+`fichaje_activo(negocio) or soy_probador()`, así que un negocio con el fichaje
+apagado leería CERO y la interfaz ofrecería un borrado que destruye años de
+registro.
 
 > En v68 se unificaron las dos versiones (la app iba por v67 y el SW por v50) en un
 > único número visible en pantalla. Antes la versión de app no constaba en ningún

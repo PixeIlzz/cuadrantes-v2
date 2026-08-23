@@ -2,14 +2,20 @@
 import { sb } from '../supabase.js';
 import { ctx } from '../auth.js';
 
-export async function listarEquipo() {
+/* Por defecto solo la gente de alta: es lo que quieren cuadrante, fichaje
+   y "hoy". Con { incluirBajas: true } vienen también los dados de baja,
+   que la pestaña Equipo necesita para poder reactivarlos y para llegar a
+   su registro de jornada, que se conserva. */
+export async function listarEquipo({ incluirBajas = false } = {}) {
   const biz = ctx.business.id;
 
-  const { data: workers, error: e1 } = await sb
+  let q = sb
     .from('workers')
-    .select('id, name, weekly_shifts, sort_order, full_name')
-    .eq('business_id', biz)
-    .eq('active', true)
+    .select('id, name, weekly_shifts, sort_order, full_name, active')
+    .eq('business_id', biz);
+  if (!incluirBajas) q = q.eq('active', true);
+
+  const { data: workers, error: e1 } = await q
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true });
   if (e1) throw new Error('Equipo: ' + e1.message);
@@ -70,9 +76,38 @@ export async function resetearPin(workerId) {
   if (error) throw new Error('No se pudo reiniciar el PIN: ' + error.message);
 }
 
+/* Cuántos fichajes tiene, y desde cuándo. Va por RPC y no por un count()
+   desde aquí a propósito: la RLS de time_entries está condicionada al
+   interruptor del fichaje, así que un negocio con el fichaje apagado
+   leería CERO y creeríamos que no hay nada que conservar (migración 55). */
+export async function resumenRegistro(workerId) {
+  const { data, error } = await sb.rpc('worker_registro_resumen', { p_worker_id: workerId });
+  if (error) throw new Error('No se pudo comprobar el registro: ' + error.message);
+  if (data && data.ok === false) throw new Error(data.error || 'No se pudo comprobar el registro.');
+  return data || { fichajes: 0 };
+}
+
+/* La baja NO borra: deja de salir en cuadrantes, fichaje y "hoy", pero su
+   registro de jornada se conserva —hay obligación de guardarlo cuatro
+   años— y se sigue pudiendo exportar desde Equipo → Bajas. */
+export async function darDeBajaTrabajador(id) {
+  const { error } = await sb.from('workers').update({ active: false }).eq('id', id);
+  if (error) throw new Error('No se pudo dar de baja: ' + error.message);
+}
+
+export async function reactivarTrabajador(id) {
+  const { error } = await sb.from('workers').update({ active: true }).eq('id', id);
+  if (error) throw new Error('No se pudo reactivar: ' + error.message);
+}
+
+/* Borrado de verdad. Solo para un alta equivocada: si tiene fichajes, el
+   trigger de la migración 55 lo rechaza y aquí se traduce el error. */
 export async function borrarTrabajador(id) {
   const { error } = await sb.from('workers').delete().eq('id', id);
-  if (error) throw new Error('No se pudo eliminar: ' + error.message);
+  if (error) {
+    if (/fichajes/i.test(error.message)) throw new Error(error.message);
+    throw new Error('No se pudo eliminar: ' + error.message);
+  }
 }
 
 export async function crearVacacion(workerId, desde, hasta, nota = null) {

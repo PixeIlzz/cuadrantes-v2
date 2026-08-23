@@ -1904,6 +1904,30 @@ main{padding:16px;max-width:1100px;margin:0 auto}
 }
 #roles-list,#days-list{display:flex;flex-direction:column;gap:.5rem;margin-bottom:.8rem}
 
+/* ---------- EQUIPO: bajas (plegado) ---------- */
+.bajas-caja{
+  border:1px solid var(--line);border-radius:var(--radius);
+  background:var(--card);overflow:hidden;margin-top:.6rem;
+}
+.bajas-cab{
+  width:100%;text-align:left;cursor:pointer;background:none;border:none;
+  font:inherit;font-weight:700;color:var(--ink-soft);padding:.7rem .9rem;
+}
+.bajas-cuerpo{
+  display:flex;flex-direction:column;gap:.5rem;
+  padding:0 .9rem .8rem;border-top:1px solid var(--line);
+}
+.bajas-cuerpo>.h-label{padding-top:.6rem;line-height:1.4}
+.baja-row{
+  display:flex;align-items:center;gap:.6rem;
+  border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;
+}
+.baja-nombre{flex:1 1 auto;font-weight:600;color:var(--ink-soft)}
+.baja-row .del{
+  background:none;border:none;color:var(--bad);
+  font-size:1.05rem;font-weight:700;padding:4px 8px;
+}
+
 /* ---------- FICHAJE gestor: tarjetas del equipo ---------- */
 .fich-lista{
   display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.7rem;
@@ -2157,7 +2181,29 @@ main{padding:16px;max-width:1100px;margin:0 auto}
 }
 .sol-apagadas[hidden]{display:none}
 
-/* Mis correcciones, dentro de Mi registro */
+/* Mis correcciones, dentro de Mi registro: plegado, que la lista solo crece */
+.corr-panel{padding-top:0;padding-bottom:0}
+.corr-panel[open]{padding-bottom:.4rem}
+.corr-sumario{
+  list-style:none;cursor:pointer;font-weight:700;font-size:1.02rem;
+  display:flex;align-items:center;gap:.6rem;padding:1rem 0;
+}
+.corr-sumario::-webkit-details-marker{display:none}
+.corr-sumario::marker{content:''}
+.corr-sumario::after{
+  content:'⌄';font-size:1.2rem;color:var(--ink-soft);
+  margin-left:auto;transition:transform .2s;flex:0 0 auto;
+}
+.corr-panel[open] .corr-sumario::after{transform:rotate(180deg)}
+.corr-panel[open] .corr-sumario{border-bottom:1px solid var(--line)}
+.corr-cuenta{
+  font-size:.78rem;font-weight:600;color:var(--ink-soft);
+  border:1px solid var(--line);border-radius:999px;padding:.15rem .55rem;
+}
+.corr-cuenta.hay{
+  color:var(--t-ama-txt);background:var(--t-ama-bg2);border-color:var(--t-ama-brd);
+}
+
 .corr-fila{
   display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;
   padding:.6rem 0;border-bottom:1px solid var(--line);
