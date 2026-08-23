@@ -3,7 +3,7 @@ import { toast } from './toast.js';
 import {
   listarEquipo, crearTrabajador, actualizarTrabajador, borrarTrabajador,
   crearVacacion, actualizarVacacion, borrarVacacion, resetearPin,
-  darDeBajaTrabajador, reactivarTrabajador, resumenRegistro,
+  darDeBajaTrabajador, reactivarTrabajador, resumenRegistro, turnosFuturos,
 } from '../data/equipo.js';
 import { generarCodigo, codigoVivo } from '../data/invitaciones.js';
 import { confirmar, pedirDatos } from './confirmar.js';
@@ -281,21 +281,32 @@ function filaTrabajador(w) {
       return;
     }
 
+    let fut = null;
+    try { fut = await turnosFuturos(w.id); }
+    catch (_) { fut = null; }
+
     const cuantos = resumen ? resumen.fichajes + ' fichajes' + periodo(resumen) : 'sus fichajes';
     const ok = await confirmar(
-      'Se dará de baja a ' + w.name + ': deja de aparecer en los cuadrantes nuevos, '
-      + 'en el fichaje y en la lista de hoy.\n\n'
+      'Se dará de baja a ' + w.name + '.\n\n'
+      + 'Deja de aparecer en la tira del cuadrante, en el kiosco, en el fichaje y '
+      + 'en la lista de hoy, así que no se le pueden asignar turnos nuevos'
+      + (fut && fut.turnos > 0
+          ? ', y se le quitarán los ' + fut.turnos + ' que ya tenía puestos en '
+            + (fut.semanas === 1 ? 'la semana que viene' : fut.semanas + ' semanas próximas')
+          : '')
+      + '. Los cuadrantes de semanas ya empezadas no se tocan.\n\n'
       + 'Sus ' + cuantos + ' NO se borran: son registro de jornada y hay obligación '
       + 'de conservarlo cuatro años. Podrás consultarlo y exportarlo en Registro de '
       + 'jornada, y reactivarlo desde Bajas si vuelve. ¿Continuar?',
       { textoOk: 'Dar de baja', peligro: true });
     if (!ok) return;
     try {
-      await darDeBajaTrabajador(w.id);
+      const r = await darDeBajaTrabajador(w.id);
       equipo = equipo.filter((x) => x.id !== w.id);
       bajas.push({ ...w, active: false });
       render();
-      toast(w.name + ' dado de baja');
+      toast(w.name + ' dado de baja'
+            + (r && r.turnos > 0 ? ' · ' + r.turnos + ' turnos futuros retirados' : ''));
     } catch (err) { toast(err.message); }
   });
 

@@ -87,12 +87,28 @@ export async function resumenRegistro(workerId) {
   return data || { fichajes: 0 };
 }
 
+/* Turnos que le quedan en semanas que aún no han empezado. Para poder
+   avisar en el diálogo ANTES de dar de baja, no después. */
+export async function turnosFuturos(workerId) {
+  const { data, error } = await sb.rpc('worker_turnos_futuros', { p_worker_id: workerId });
+  if (error) throw new Error('No se pudieron comprobar los turnos: ' + error.message);
+  if (data && data.ok === false) throw new Error(data.error || 'No se pudieron comprobar los turnos.');
+  return data || { semanas: 0, turnos: 0 };
+}
+
 /* La baja NO borra: deja de salir en cuadrantes, fichaje y "hoy", pero su
    registro de jornada se conserva —hay obligación de guardarlo cuatro
-   años— y se sigue pudiendo exportar desde Equipo → Bajas. */
+   años— y se sigue pudiendo exportar desde Registro de jornada.
+
+   Va por RPC (migración 56) porque además de marcar active=false hay que
+   sacarlo de las semanas que todavía no han empezado, y las dos cosas
+   tienen que pasar juntas o no pasar. Las semanas ya empezadas no se
+   tocan: son el registro de lo que se planificó. */
 export async function darDeBajaTrabajador(id) {
-  const { error } = await sb.from('workers').update({ active: false }).eq('id', id);
+  const { data, error } = await sb.rpc('baja_trabajador', { p_worker_id: id });
   if (error) throw new Error('No se pudo dar de baja: ' + error.message);
+  if (data && data.ok === false) throw new Error(data.error || 'No se pudo dar de baja.');
+  return data || { semanas: 0, turnos: 0 };
 }
 
 export async function reactivarTrabajador(id) {

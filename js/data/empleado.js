@@ -33,12 +33,16 @@ export async function asignacionesDe(weekId) {
   return data || [];
 }
 
+/* Con las bajas incluidas: solo sirve para poner nombre a las asignaciones
+   de las semanas visibles, y una semana ya pasada puede tener colocado a
+   alguien que después se fue. Sin ellas se pintaba "?" en su sitio.
+   No sale de aquí ninguna lista de "a quién se puede asignar": eso lo
+   decide el gestor en su cuadrante, que sí filtra por active. */
 export async function plantilla() {
   const { data, error } = await sb
     .from('workers')
-    .select('id, name, sort_order')
+    .select('id, name, sort_order, active')
     .eq('business_id', negocioId())
-    .eq('active', true)
     .order('sort_order', { ascending: true });
   if (error) throw new Error('Equipo: ' + error.message);
   return data || [];

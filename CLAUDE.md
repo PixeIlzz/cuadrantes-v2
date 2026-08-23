@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-08-23 · v95 · migración SQL 55
+**Última actualización:** 2026-08-23 · v96 · migración SQL 56
 
 ---
 
@@ -412,9 +412,9 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v95 |
-| Service worker (`sw.js` → `VERSION`) | v95 |
-| Migración SQL | 55 (**52, 53, 54 y 55 pendientes**) |
+| App (`js/version.js` → `APP_VERSION`) | v96 |
+| Service worker (`sw.js` → `VERSION`) | v96 |
+| Migración SQL | 56 (**56 pendiente; 44–55 ya ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
 El fichaje se abre con `fichaje_activo(negocio) OR soy_probador()` desde la
@@ -422,21 +422,20 @@ migración 44 (el `OR` es la transición; ver pendiente 2).
 
 ### Dónde nos quedamos (2026-08-23)
 
-**Justo ahora:** commit y push hechos, `50f80ab` en `main` — trae la v95 completa
-(baja blanda de Equipo, migración 055, panel "Mis correcciones" desplegable).
-El código ya está en GitHub; **queda por comprobar que GitHub Pages sirve ya
-esa versión** (mirar el pie de Ajustes: si `js/version.js` y `sw.js` no
-coinciden, está sirviendo caché vieja).
+**Justo ahora:** la v95 está desplegada y GitHub Pages la sirve (comprobado).
+**Las migraciones 044–055 ya están ejecutadas en Supabase**, incluida la 055,
+así que el trigger que impide borrar a un trabajador con fichajes ya existe
+en la base.
 
-**Las migraciones 044 a 055 están escritas y listas, pero NINGUNA se ha
-ejecutado todavía en Supabase.** Se pasó a mano el SQL de las doce (más un
-`000_verificar_migraciones.sql` que comprueba cuál falta de verdad antes de
-tocar nada — ese archivo de verificación no vive en el repo, se entregó
-aparte). Sigue pendiente **instalar la extensión de Chrome** que hace falta
-para entrar al SQL Editor de Supabase y poder pegarlas. Hasta que la 055 no
-esté aplicada, el trigger que impide borrar a un trabajador con fichajes no
-existe en la base — la app ya no ofrece el botón que destruía el registro,
-pero la protección de verdad (la de la base de datos) sigue sin estar.
+**Pendiente: ejecutar la 056 y desplegar la v96.** Cierra lo que la 055 dejó a
+medias — ver «La baja saca de los cuadrantes» más abajo. Mientras no esté, la
+baja marca `active=false` pero el trabajador sigue colocado en las semanas
+futuras ya montadas y `copy_week` lo reintroduce al copiar una semana.
+
+⚠ **La v96 NO se puede desplegar antes que la 056**: `darDeBajaTrabajador()`
+llama a `baja_trabajador()`, que solo existe a partir de esa migración. Si se
+sube la app primero, dar de baja falla con un error de RPC inexistente. Es el
+orden inverso al de la v95, donde la app degradaba sola.
 
 En producción: **v77**, migraciones hasta la **43**. Revisión de seguridad
 aplicada (42 y 43) y **cero dependencias de CDN**: las cuatro librerías viven en
@@ -501,6 +500,34 @@ propósito: la RLS de `time_entries` está condicionada a
 `fichaje_activo(negocio) or soy_probador()`, así que un negocio con el fichaje
 apagado leería CERO y la interfaz ofrecería un borrado que destruye años de
 registro.
+
+### La baja saca de los cuadrantes (v96 · migración 56)
+
+La 055 dejó la baja a medias: marcaba `active = false`, pero el trabajador
+**seguía colocado en las semanas ya montadas y volvía al copiar una semana**.
+Es decir, se podía seguir contando con alguien que ya no trabaja allí.
+
+El backend nunca fue el problema: `kiosco_estado`, `kiosco_workers`,
+`fichar_kiosco`, `fichar`, `jornada_hoy` y el cron de avisos ya filtraban
+`active = true`. El hueco estaba entero en el cuadrante.
+
+- **`copy_week` ya no arrastra a los de baja.** Era la puerta por la que
+  volvían: copias la semana pasada sobre la que viene y reaparece colocado.
+  Las filas `is_all` (TODOS) no llevan `worker_id` y se copian siempre.
+- **`baja_trabajador()`** hace las dos cosas a la vez —marcar la baja y vaciar
+  sus turnos— para que no puedan quedarse a medias. Devuelve cuántos turnos y
+  semanas quitó, y eso se dice en el aviso y en el toast.
+- **Solo se tocan las semanas que aún no han empezado.** Las ya empezadas son
+  el registro de lo que se planificó y se conservan tal cual. El corte es
+  `start_date >= hoy` **en la zona del negocio**: con la fecha del servidor en
+  UTC, entre las 00:00 y la 01:00 en Canarias se borraría la semana en curso.
+- **El diálogo lo dice antes de aceptar**, no después: `worker_turnos_futuros()`
+  se consulta al pulsar la ✕ para poder escribir «y se le quitarán los 4 que ya
+  tenía puestos en 2 semanas próximas».
+- `plantilla()` (vista del empleado) pasa a traer **también las bajas**. Tenía
+  el mismo fallo que ya se arregló en el cuadrante del gestor: pintaba `?` en
+  el sitio de quien se fue, en semanas pasadas donde sí había trabajado. Solo
+  se usa para poner nombre a asignaciones, nunca como lista de asignables.
 
 > En v68 se unificaron las dos versiones (la app iba por v67 y el SW por v50) en un
 > único número visible en pantalla. Antes la versión de app no constaba en ningún
