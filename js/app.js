@@ -289,13 +289,17 @@ function mostrarApp(session, role, biz) {
       initAvisos();
       refrescarContadorTareas();
 
-      /* Las pestañas de supervisión están antes en el HTML porque ahí es
-         donde le tocan al gestor. Al encargado le saldrían delante de su
-         "Hoy", que es donde aterriza, así que se mandan al final. */
-      const barra = document.querySelector('.tabs') || document.querySelector('.tab-btn').parentNode;
-      for (const t of ['fichaje', 'tareas']) {
-        const b = document.querySelector('.tab-btn[data-tab="' + t + '"]');
-        if (b && barra) barra.appendChild(b);
+      /* El orden del HTML es el del gestor. Al encargado se le recoloca
+         la barra entera: primero lo del día (su Hoy, tareas y el fichaje
+         del equipo) y después lo suyo personal. */
+      const barra = document.querySelector('nav.tabs');
+      const ORDEN = ['emp-hoy', 'tareas', 'fichaje', 'emp-turnos',
+                     'emp-fichaje', 'emp-cuadrante', 'emp-solicitudes', 'emp-ajustes'];
+      if (barra) {
+        for (const t of ORDEN) {
+          const b = barra.querySelector('.tab-btn[data-tab="' + t + '"]');
+          if (b) barra.appendChild(b);      // appendChild mueve, no duplica
+        }
       }
     }
     cambiarPestana('emp-hoy');

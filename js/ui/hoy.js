@@ -57,18 +57,43 @@ export async function abrirHoy(destino = null) {
     } else {
       cont.appendChild(cabecera(hoy, semana, lunes));
     }
+
+    /* Cada tarjeta por separado. Antes iban sueltas bajo un solo try: si
+       una fallaba —una consulta que ese rol no puede hacer, por ejemplo—
+       el catch vaciaba el panel ENTERO y no quedaba ni rastro de por qué.
+       Así cae solo la que falla y dice qué pasó. */
+    const añadir = async (fn) => {
+      try {
+        const el = await fn();
+        if (el) cont.appendChild(el);
+      } catch (err) {
+        const p = panel(null);
+        const s = document.createElement('span');
+        s.className = 'empty-note';
+        s.textContent = 'No se pudo cargar esta parte: ' + err.message;
+        p.appendChild(s);
+        cont.appendChild(p);
+      }
+    };
+
     if (pendientes > 0) cont.appendChild(tarjetaSolicitudes(pendientes));
-    cont.appendChild(await tarjetaTareas());
-    cont.appendChild(await tarjetaTurnosHoy(hoy, lunes, semana, equipo));
-    cont.appendChild(tarjetaVacaciones(hoy, equipo));
-    cont.appendChild(tarjetaProximasVacaciones(hoy, equipo));
-    if (ctx.fichajeActivo) {
-      const t = await tarjetaFichaje();
-      if (t) cont.appendChild(t);
-    }
-    if (semana) cont.appendChild(await tarjetaMinimos(semana));
+    await añadir(() => tarjetaTareas());
+    await añadir(() => tarjetaTurnosHoy(hoy, lunes, semana, equipo));
+    await añadir(() => tarjetaVacaciones(hoy, equipo));
+    await añadir(() => tarjetaProximasVacaciones(hoy, equipo));
+    if (ctx.fichajeActivo) await añadir(() => tarjetaFichaje());
+    if (semana) await añadir(() => tarjetaMinimos(semana));
   } catch (err) {
+    /* Aquí solo se llega si falla la carga común (equipo o semana). Se
+       deja escrito en el panel y no solo en un toast, que se va solo y
+       deja la pantalla en blanco sin explicación. */
     cont.innerHTML = '';
+    const p = panel(null);
+    const s = document.createElement('span');
+    s.className = 'empty-note';
+    s.textContent = 'No se pudo cargar: ' + err.message;
+    p.appendChild(s);
+    cont.appendChild(p);
     toast(err.message);
   }
 }

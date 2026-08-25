@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-08-25 · v100 · migración SQL 59
+**Última actualización:** 2026-08-25 · v101 · migración SQL 59
 
 ---
 
@@ -179,9 +179,19 @@ le salían **dos pestañas llamadas Hoy**. Se juntan en una:
   «El equipo hoy» que separa lo suyo de lo del equipo.
 - La composición se hace en `app.js` (`cambiarPestana`), que es la capa de
   cableado, y no importando `hoy.js` desde `empleado.js`.
-- Las pestañas de supervisión están antes en el HTML porque ahí le tocan al
-  gestor; al encargado se le **reordenan al final** en el arranque, o le
-  saldrían delante de su «Hoy», que es donde aterriza.
+- El orden del HTML es el del gestor. Al encargado se le **recoloca la barra
+  entera** en el arranque (`ORDEN` en `app.js`): Hoy · Tareas y avisos ·
+  Fichaje · Mis turnos · Mi registro · Cuadrantes · Solicitudes · Ajustes.
+  Primero lo del día, después lo personal. `appendChild` mueve el nodo, no
+  lo duplica, así que basta con recorrer la lista en orden.
+
+**Una tarjeta que falla ya no se lleva el panel entero** (v101). Las tarjetas
+de `abrirHoy()` se añadían sueltas bajo un único `try`: si una fallaba —una
+consulta que ese rol no puede hacer, por ejemplo— el `catch` vaciaba el panel
+y solo quedaba un toast que se va solo. Ahora cada una va por su `añadir()`,
+cae sola y escribe el motivo en su sitio. Es el patrón a seguir en cualquier
+pantalla que comparta código entre roles: lo que falla tiene que decirlo,
+no desaparecer.
 
 ⚠ **La pestaña Fichaje sigue condicionada a `ctx.fichajeActivo`** (lleva
 `.solo-probador`), así que en un negocio con el registro de jornada apagado el
@@ -494,9 +504,9 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v100 |
-| Service worker (`sw.js` → `VERSION`) | v100 |
-| Migración SQL | 59 (**56–59 pendientes; 44–55 ya ejecutadas**) |
+| App (`js/version.js` → `APP_VERSION`) | v101 |
+| Service worker (`sw.js` → `VERSION`) | v101 |
+| Migración SQL | 59 (**todas ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
 El fichaje se abre con `fichaje_activo(negocio) OR soy_probador()` desde la
