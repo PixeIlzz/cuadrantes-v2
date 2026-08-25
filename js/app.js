@@ -61,12 +61,13 @@ function cambiarPestana(nombre) {
     b.classList.toggle('active', b.dataset.tab === nombre));
   for (const t of PESTANAS) $('tab-' + t).hidden = (t !== nombre);
   if (nombre === 'hoy') abrirHoy();
-  if (nombre === 'tareas') abrirTareas();
+  // El tablón se editaba desde Ajustes; desde la v99 vive aquí (ver index.html)
+  if (nombre === 'tareas') { abrirTareas(); abrirAvisos(); }
   if (nombre === 'emp-hoy') abrirEmpHoy();
   if (nombre === 'equipo') abrirEquipo();
   if (nombre === 'cuadrante') abrirCuadrante();
   if (nombre === 'programar') abrirProgramadas();
-  if (nombre === 'ajustes') { abrirAjustes(); abrirAvisos(); if (ctx.fichajeActivo) { pintarAjustesFichaje(); pintarKioscos(ctx); pintarDatosLegales(); } }
+  if (nombre === 'ajustes') { abrirAjustes(); if (ctx.fichajeActivo) { pintarAjustesFichaje(); pintarKioscos(ctx); pintarDatosLegales(); } }
   if (nombre === 'emp-cuadrante') abrirEmpCuadrante();
   if (nombre === 'emp-turnos') abrirMisTurnos();
   if (nombre === 'emp-solicitudes') abrirMisSolicitudes();
@@ -270,10 +271,21 @@ function mostrarApp(session, role, biz) {
     pintarTablon('tablon-empleado');
     pintarTablon('tablon-emp-hoy');
 
-    /* El encargado ve además la pantalla del equipo: es la misma del
-       gestor y se abre sola al pulsar su pestaña (ver cambiarPestana).
-       Lo único que cambia es que va en modo lectura — ctx.supervision. */
-    cambiarPestana('emp-hoy');
+    /* El encargado suma las pantallas de organización del día: Hoy (el
+       panel completo del gestor), Tareas y el tablón. Los módulos son los
+       MISMOS del gestor —no hay una copia en modo lectura— y lo que le
+       está vedado se lo corta la RLS, no la interfaz. Las pantallas que
+       no puede tocar sencillamente no las tiene (ver .solo-supervision). */
+    if (esEncargado) {
+      initHoy((destino) => cambiarPestana(destino));
+      initTareas();
+      initAvisos();
+      refrescarContadorTareas();
+      pintarTablon('tablon-hoy');
+      cambiarPestana('hoy');
+    } else {
+      cambiarPestana('emp-hoy');
+    }
   }
 
   // Si el gestor ha llegado escaneando el QR de un kiosco, completar la vinculación.

@@ -8,6 +8,7 @@ import {
 } from '../data/equipo.js';
 import { generarCodigo, codigoVivo } from '../data/invitaciones.js';
 import { confirmar, pedirDatos } from './confirmar.js';
+import { ctx } from '../auth.js';
 
 /* Los tres cargos (migración 58). El valor es el de memberships.role. */
 const CARGOS = {
@@ -30,14 +31,26 @@ function avisoCargo(nombre, cargo) {
       + 'hay: dáselo solo a quien lleve el negocio contigo.';
   }
   if (cargo === 'encargado') {
+    /* Si el negocio tiene el fichaje apagado, la pantalla de fichajes no
+       le aparecerá: está condicionada al mismo interruptor que al resto.
+       Sin este aviso el cargo parece que "no hace nada". */
+    const sinFichaje = !ctx.fichajeActivo;
     return 'Vas a hacer a ' + nombre + ' ENCARGADO.\n\n'
       + 'Sigue siendo un trabajador normal: ficha, tiene su registro, sus turnos '
       + 'y sus solicitudes igual que ahora.\n\n'
-      + 'Además podrá VER, sin poder cambiar nada: quién está trabajando en cada '
-      + 'momento, las horas de todo el equipo y su registro de fichajes.\n\n'
+      + 'Además tendrá el panel de Hoy completo —quién trabaja, quién libra, quién '
+      + 'está de vacaciones, cobertura de turnos— y podrá poner tareas y publicar '
+      + 'avisos en el tablón.\n\n'
+      + 'Y podrá VER, sin cambiar nada, las horas y el registro de fichajes de '
+      + 'todo el equipo.\n\n'
       + 'NO podrá tocar cuadrantes, ni el equipo, ni los ajustes, ni corregir '
       + 'fichajes, ni resolver solicitudes. Tampoco verá el NIF ni el nº de la '
-      + 'Seguridad Social de nadie, ni podrá exportar los PDF legales.';
+      + 'Seguridad Social de nadie, ni podrá exportar los PDF legales.'
+      + (sinFichaje
+          ? '\n\n⚠ Este negocio tiene el registro de jornada APAGADO, así que de '
+            + 'momento no verá la pantalla de fichajes. El resto sí. Se enciende '
+            + 'en Ajustes → Registro de jornada.'
+          : '');
   }
   return 'Vas a dejar a ' + nombre + ' como EMPLEADO.\n\n'
     + 'Pierde el acceso al estado del equipo y a los fichajes de sus compañeros. '

@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-08-25 · v98 · migración SQL 58
+**Última actualización:** 2026-08-25 · v99 · migración SQL 59
 
 ---
 
@@ -138,8 +138,39 @@ necesita para supervisar.
 solo lectura y ya pintaba la rejilla completa de todo el equipo. Por eso el
 encargado NO recibe el cuadrante del gestor: habría que desactivarle el
 arrastrar y soltar, el autoguardado y la publicación, y ahí es donde más fácil
-se escapa un control sin bloquear. Solo gana la pestaña **Fichaje**, marcada
-en el HTML con la clase `.solo-supervision`.
+se escapa un control sin bloquear.
+
+**Qué pestañas gana** (marcadas `.solo-supervision` en el HTML): **Hoy** —el
+panel completo del gestor: quién trabaja, quién libra, vacaciones, cobertura
+de turnos—, **Tareas y avisos**, y **Fichaje**.
+
+### El encargado organiza el día (v99 · migración 59)
+
+Deja de ser solo lectura en dos sitios, a petición expresa: puede **poner
+tareas** y **publicar en el tablón**. La línea está en que una tarea o un aviso
+mal puestos se borran sin rastro, mientras que un cuadrante mal publicado
+descoloca a la plantilla y un fichaje corregido toca un registro legal.
+
+- **El tablón se mudó de Ajustes a la pestaña de Tareas** (v99). Estaba dentro
+  de un bloque de Ajustes, y Ajustes no se le puede dar al encargado. Además es
+  su sitio natural: es organización del día, no un ajuste del negocio. La
+  pestaña pasa a llamarse «Tareas y avisos» y `abrirAvisos()` se engancha ahí
+  en vez de en `ajustes`.
+- **`contarPendientes()` se salta para el encargado.** Lee `requests`, que es
+  de gestor; llamarla desde su sesión tumbaba el `Promise.all` de `abrirHoy()`
+  entero y le dejaba el panel vacío. Es el patrón a vigilar: una sola consulta
+  de gestor colada en una pantalla compartida se lleva la pantalla por delante.
+- El botón «Ir al cuadrante» de la tarjeta de mínimos le lleva a
+  `emp-cuadrante`, que es el mismo cuadrante publicado en solo lectura.
+- **Los módulos son los mismos del gestor**, no una copia en modo lectura. Lo
+  que no puede hacer se lo corta la RLS; las pantallas que no le tocan
+  sencillamente no las tiene.
+
+⚠ **La pestaña Fichaje sigue condicionada a `ctx.fichajeActivo`** (lleva
+`.solo-probador`), así que en un negocio con el registro de jornada apagado el
+encargado no la ve — y como el gestor sí la ve por ser probador, parece que el
+cargo «no hace nada». El aviso del desplegable lo dice ahora explícitamente.
+Hoy y Tareas NO llevan esa clase, así que esas sí las ve siempre.
 
 **Tres cerrojos en `cambiar_cargo()`**: solo el gestor; no puedes cambiarte el
 cargo a ti mismo —si no, un gestor se degrada y deja el negocio sin nadie que
@@ -446,9 +477,9 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v98 |
-| Service worker (`sw.js` → `VERSION`) | v98 |
-| Migración SQL | 58 (**56, 57 y 58 pendientes; 44–55 ya ejecutadas**) |
+| App (`js/version.js` → `APP_VERSION`) | v99 |
+| Service worker (`sw.js` → `VERSION`) | v99 |
+| Migración SQL | 59 (**56–59 pendientes; 44–55 ya ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
 El fichaje se abre con `fichaje_activo(negocio) OR soy_probador()` desde la
@@ -461,7 +492,7 @@ migración 44 (el `OR` es la transición; ver pendiente 2).
 así que el trigger que impide borrar a un trabajador con fichajes ya existe
 en la base.
 
-**Pendiente: ejecutar la 056, la 057 y la 058, y desplegar la v98.** Cierran lo que la
+**Pendiente: ejecutar de la 056 a la 059, y desplegar la v99.** Cierran lo que la
 055 dejó a medias — ver «La baja saca de los cuadrantes» y «Datos legales de
 las bajas» más abajo.
 

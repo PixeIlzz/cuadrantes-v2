@@ -227,12 +227,12 @@
   <span class="app-version ver-chip" title="Versión de la aplicación"></span>
   <span id="sync-status"></span>
   <nav class="tabs">
-    <button class="tab-btn active solo-gestor" data-tab="hoy">Hoy</button>
+    <button class="tab-btn active solo-supervision" data-tab="hoy">Hoy</button>
     <button class="tab-btn solo-gestor" data-tab="cuadrante">Cuadrante</button>
     <button class="tab-btn solo-gestor" data-tab="programar">Programadas</button>
     <button class="tab-btn solo-gestor" data-tab="equipo">Equipo</button>
     <button class="tab-btn solo-supervision solo-probador" data-tab="fichaje" hidden>Fichaje</button>
-    <button class="tab-btn solo-gestor" data-tab="tareas">Tareas <span id="badge-tareas" class="badge" hidden></span></button>
+    <button class="tab-btn solo-supervision" data-tab="tareas">Tareas y avisos <span id="badge-tareas" class="badge" hidden></span></button>
     <button class="tab-btn solo-gestor" data-tab="solicitudes">Solicitudes <span id="badge-solicitudes" class="badge" hidden></span></button>
     <button class="tab-btn solo-gestor" data-tab="ajustes">Ajustes</button>
     <button class="tab-btn active solo-empleado" data-tab="emp-hoy">Hoy</button>
@@ -261,7 +261,7 @@
 <main>
   <!-- ============ TAB CUADRANTE ============ -->
   <!-- ============ TAB HOY (gestor) ============ -->
-  <section class="solo-gestor" id="tab-hoy">
+  <section class="solo-supervision" id="tab-hoy">
     <div class="tablon" id="tablon-hoy" hidden></div>
     <div id="panel-hoy"></div>
   </section>
@@ -368,10 +368,27 @@
     <div id="fichaje-gestor"></div>
   </section>
 
-  <section class="solo-gestor" id="tab-tareas" hidden>
+  <section class="solo-supervision" id="tab-tareas" hidden>
     <div class="panel">
       <h2>Para hoy</h2>
       <div id="tareas-hoy"></div>
+    </div>
+
+    <!-- El tablón vivía dentro de Ajustes. Se movió aquí en la v99: es
+         organización del día, no un ajuste del negocio, y así lo alcanza
+         también el encargado, que no entra en Ajustes. -->
+    <div class="panel">
+      <h2>Tablón de avisos</h2>
+      <p class="note">Lo que publiques aquí lo ve todo el equipo al abrir la app.</p>
+      <div class="aviso-form">
+        <textarea id="aviso-texto" rows="2" maxlength="400" placeholder="Ej.: El sábado tenemos una reserva de 40 personas a las 21:00."></textarea>
+        <div class="aviso-opts">
+          <label class="check"><input type="checkbox" id="aviso-pin"> 📌 Destacar arriba</label>
+          <label class="check">Mostrar hasta <input type="date" id="aviso-expira"></label>
+          <button class="btn primary" id="btn-nuevo-aviso" type="button">Publicar aviso</button>
+        </div>
+      </div>
+      <div class="aviso-list" id="lista-avisos"></div>
     </div>
 
     <div class="panel">
@@ -527,20 +544,6 @@
         <input type="time" id="pub-time">
         <span class="note">Hora de Canarias. Se aplica al pulsar «Programar» en una semana; cada semana puede tener su propia fecha.</span>
         </div>
-        </div>
-
-        <div class="panel">
-        <h2>Tablón de avisos</h2>
-        <p class="note">Lo que publiques aquí lo ve todo el equipo al abrir la app.</p>
-        <div class="aviso-form">
-        <textarea id="aviso-texto" rows="2" maxlength="400" placeholder="Ej.: El sábado tenemos una reserva de 40 personas a las 21:00."></textarea>
-        <div class="aviso-opts">
-        <label class="check"><input type="checkbox" id="aviso-pin"> 📌 Destacar arriba</label>
-        <label class="check">Mostrar hasta <input type="date" id="aviso-expira"></label>
-        <button class="btn primary" id="btn-nuevo-aviso" type="button">Publicar aviso</button>
-        </div>
-        </div>
-        <div class="aviso-list" id="lista-avisos"></div>
         </div>
 
       </div>

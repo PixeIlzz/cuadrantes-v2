@@ -33,10 +33,13 @@ export async function abrirHoy() {
   try {
     const hoy = hoyIso();
     const lunes = lunesDe(new Date());
+    /* El encargado no resuelve solicitudes ni tiene esa pestaña, y
+       contarPendientes() lee `requests`, que es de gestor: llamarla desde
+       su sesión tumbaría el Promise.all entero y dejaría el panel vacío. */
     const [equipo, semana, pendientes] = await Promise.all([
       listarEquipo(),
       buscarSemana(lunes),
-      contarPendientes(),
+      ctx.supervision ? Promise.resolve(0) : contarPendientes(),
     ]);
 
     cont.innerHTML = '';
@@ -383,10 +386,13 @@ async function tarjetaMinimos(semana) {
     lista.appendChild(el);
   }
   p.appendChild(lista);
+  /* El encargado no tiene el cuadrante del gestor: se le manda al de
+     empleado, que es el mismo publicado pero de solo lectura. */
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'btn small';
-  b.textContent = 'Ir al cuadrante';
-  b.addEventListener('click', () => alIrA && alIrA('cuadrante'));
+  b.textContent = ctx.supervision ? 'Ver el cuadrante' : 'Ir al cuadrante';
+  b.addEventListener('click', () =>
+    alIrA && alIrA(ctx.supervision ? 'emp-cuadrante' : 'cuadrante'));
   p.appendChild(b);
   return p;
 }
