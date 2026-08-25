@@ -6,7 +6,7 @@ import { ctx } from '../auth.js';
    y "hoy". Con { incluirBajas: true } vienen también los dados de baja,
    que la pestaña Equipo necesita para poder reactivarlos y para llegar a
    su registro de jornada, que se conserva. */
-export async function listarEquipo({ incluirBajas = false } = {}) {
+export async function listarEquipo({ incluirBajas = false, conCargos = false } = {}) {
   const biz = ctx.business.id;
 
   let q = sb
@@ -40,10 +40,19 @@ export async function listarEquipo({ incluirBajas = false } = {}) {
   for (const v of vacs || []) {
     (porTrabajador[v.worker_id] ||= []).push(v);
   }
+  /* Solo lo pide la pestaña Equipo: cuadrante, fichaje y "hoy" no usan el
+     cargo y no tienen por qué pagar otra petición. */
+  let cargos = {};
+  if (conCargos) {
+    try { cargos = await cargosEquipo(); } catch (_) { cargos = {}; }
+  }
+
   return (workers || []).map((w) => ({
     ...w,
     nif: (legales[w.id] || {}).nif || null,
     nss: (legales[w.id] || {}).nss || null,
+    cargo: (cargos[w.id] || {}).cargo || 'employee',
+    tieneCuenta: (cargos[w.id] || {}).tiene_cuenta === true,
     vacs: porTrabajador[w.id] || [],
   }));
 }
@@ -85,6 +94,27 @@ export async function resumenRegistro(workerId) {
   if (error) throw new Error('No se pudo comprobar el registro: ' + error.message);
   if (data && data.ok === false) throw new Error(data.error || 'No se pudo comprobar el registro.');
   return data || { fichajes: 0 };
+}
+
+/* Cargo de cada trabajador (migración 58). Por RPC y no con un select a
+   memberships desde aquí: esa tabla deja al gestor ver las membresías de
+   todo el negocio, así que sin filtrar por profile_id devuelve una fila
+   por empleado — la trampa que ya mordió una vez en el arranque. */
+export async function cargosEquipo() {
+  const { data, error } = await sb.rpc('equipo_cargos', { p_business_id: ctx.business.id });
+  if (error) throw new Error('Cargos: ' + error.message);
+  const porWorker = {};
+  for (const c of (data || [])) porWorker[c.worker_id] = c;
+  return porWorker;
+}
+
+export async function cambiarCargo(workerId, cargo) {
+  const { data, error } = await sb.rpc('cambiar_cargo', {
+    p_worker_id: workerId, p_cargo: cargo,
+  });
+  if (error) throw new Error('No se pudo cambiar el cargo: ' + error.message);
+  if (data && data.ok === false) throw new Error(data.error || 'No se pudo cambiar el cargo.');
+  return data;
 }
 
 /* Turnos que le quedan en semanas que aún no han empezado. Para poder

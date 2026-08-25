@@ -4,9 +4,46 @@ import {
   listarEquipo, crearTrabajador, actualizarTrabajador, borrarTrabajador,
   crearVacacion, actualizarVacacion, borrarVacacion, resetearPin,
   darDeBajaTrabajador, reactivarTrabajador, resumenRegistro, turnosFuturos,
+  cambiarCargo,
 } from '../data/equipo.js';
 import { generarCodigo, codigoVivo } from '../data/invitaciones.js';
 import { confirmar, pedirDatos } from './confirmar.js';
+
+/* Los tres cargos (migración 58). El valor es el de memberships.role. */
+const CARGOS = {
+  manager:   'Gestor',
+  encargado: 'Encargado',
+  employee:  'Empleado',
+};
+
+/* Qué cambia de verdad al mover a alguien de cargo. Se enseña ANTES de
+   aplicarlo: dar permisos por error es de lo más difícil de detectar
+   después, porque nada falla — simplemente alguien ve de más. */
+function avisoCargo(nombre, cargo) {
+  if (cargo === 'manager') {
+    return 'Vas a hacer a ' + nombre + ' GESTOR del negocio.\n\n'
+      + 'Podrá hacer exactamente lo mismo que tú: crear y publicar cuadrantes, '
+      + 'dar de alta y de baja al equipo, corregir fichajes, ver el NIF y el nº de '
+      + 'la Seguridad Social de todos, exportar los PDF legales y cambiar los '
+      + 'ajustes del negocio.\n\n'
+      + 'También podrá cambiarle el cargo a otros. Es el permiso más alto que '
+      + 'hay: dáselo solo a quien lleve el negocio contigo.';
+  }
+  if (cargo === 'encargado') {
+    return 'Vas a hacer a ' + nombre + ' ENCARGADO.\n\n'
+      + 'Sigue siendo un trabajador normal: ficha, tiene su registro, sus turnos '
+      + 'y sus solicitudes igual que ahora.\n\n'
+      + 'Además podrá VER, sin poder cambiar nada: quién está trabajando en cada '
+      + 'momento, las horas de todo el equipo y su registro de fichajes.\n\n'
+      + 'NO podrá tocar cuadrantes, ni el equipo, ni los ajustes, ni corregir '
+      + 'fichajes, ni resolver solicitudes. Tampoco verá el NIF ni el nº de la '
+      + 'Seguridad Social de nadie, ni podrá exportar los PDF legales.';
+  }
+  return 'Vas a dejar a ' + nombre + ' como EMPLEADO.\n\n'
+    + 'Pierde el acceso al estado del equipo y a los fichajes de sus compañeros. '
+    + 'Solo verá lo suyo: sus turnos, su registro y sus solicitudes.\n\n'
+    + 'No se borra nada: sus fichajes y su historial siguen intactos.';
+}
 
 let equipo = [];      // caché en memoria de la última carga (solo de alta)
 let bajas = [];       // dados de baja: su registro de jornada se conserva
@@ -27,7 +64,7 @@ export async function abrirEquipo() {
   const list = $('worker-list');
   if (!cargado) list.innerHTML = '<span class="empty-note">Cargando equipo…</span>';
   try {
-    const todos = await listarEquipo({ incluirBajas: true });
+    const todos = await listarEquipo({ incluirBajas: true, conCargos: true });
     equipo = todos.filter((w) => w.active !== false);
     bajas  = todos.filter((w) => w.active === false);
     cargado = true;
@@ -288,6 +325,38 @@ function filaTrabajador(w) {
     } catch (err) { toast(err.message); }
   });
 
+  // Cargo (migración 58). Ver avisoCargo() para qué implica cada uno.
+  const cargoSel = document.createElement('select');
+  cargoSel.className = 'cargo-sel';
+  cargoSel.title = 'Qué puede hacer en la app';
+  for (const [valor, etiqueta] of Object.entries(CARGOS)) {
+    const o = document.createElement('option');
+    o.value = valor; o.textContent = etiqueta;
+    cargoSel.appendChild(o);
+  }
+  cargoSel.value = w.cargo || 'employee';
+  cargoSel.addEventListener('change', async () => {
+    const nuevo = cargoSel.value;
+    const antes = w.cargo || 'employee';
+    if (nuevo === antes) return;
+
+    const ok = await confirmar(avisoCargo(w.name, nuevo), {
+      textoOk: 'Cambiar a ' + CARGOS[nuevo],
+      peligro: nuevo === 'manager',
+    });
+    if (!ok) { cargoSel.value = antes; return; }
+
+    try {
+      await cambiarCargo(w.id, nuevo);
+      w.cargo = nuevo;
+      toast(w.name + ' ahora es ' + CARGOS[nuevo].toLowerCase());
+    } catch (err) {
+      cargoSel.value = antes;
+      // Los motivos de la RPC son explicativos: merecen diálogo, no toast
+      await confirmar(err.message, { textoOk: 'Entendido', soloAceptar: true });
+    }
+  });
+
   // Botón vacaciones 🏖 con panel desplegable
   const vacBtn = document.createElement('button');
   vacBtn.type = 'button';
@@ -385,7 +454,7 @@ function filaTrabajador(w) {
 
   const acciones = document.createElement('div');
   acciones.className = 'worker-acc';
-  acciones.append(hoursIn, lbl, datosBtn, vacBtn, invBtn, pinBtn, del);
+  acciones.append(hoursIn, lbl, cargoSel, datosBtn, vacBtn, invBtn, pinBtn, del);
   row.append(nameIn, acciones);
 
   // Panel de vacaciones

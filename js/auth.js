@@ -1,7 +1,11 @@
 // Sesión y contexto. v7
 import { sb } from './supabase.js';
 
-export const ctx = { user: null, business: null, role: null, workerId: null };
+/* supervision: el encargado (migración 58) ve las pantallas de equipo en
+   SOLO LECTURA. Los módulos que pintan botones de escritura lo consultan. */
+export const ctx = {
+  user: null, business: null, role: null, workerId: null, supervision: false,
+};
 
 export async function signIn(email, password) {
   const { data, error } = await sb.auth.signInWithPassword({

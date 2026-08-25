@@ -1904,6 +1904,14 @@ main{padding:16px;max-width:1100px;margin:0 auto}
 }
 #roles-list,#days-list{display:flex;flex-direction:column;gap:.5rem;margin-bottom:.8rem}
 
+/* ---------- EQUIPO: cargo de cada trabajador ---------- */
+.cargo-sel{
+  min-height:34px;border:1px solid var(--line);border-radius:8px;
+  background:var(--card);color:var(--ink);font:inherit;font-size:.85rem;
+  padding:0 .4rem;max-width:130px;
+}
+.cargo-sel:focus{outline:2px solid var(--t-azu-brd);outline-offset:1px}
+
 /* ---------- EQUIPO: bajas (plegado) ---------- */
 .bajas-caja{
   border:1px solid var(--line);border-radius:var(--radius);

@@ -155,23 +155,34 @@ function mostrarApp(session, role, biz) {
   $('vista-app').hidden = false;
   $('cargando').hidden = true;
 
+  ctx.supervision = (role === 'encargado');
+
   $('negocio-nombre').textContent = biz.name;
+  const ETIQUETA_ROL = { manager: 'Gestor', encargado: 'Encargado', employee: 'Empleado' };
   $('ajustes-cuenta').textContent =
-    session.user.email + ' · ' + (role === 'manager' ? 'Gestor' : 'Empleado');
+    session.user.email + ' · ' + (ETIQUETA_ROL[role] || 'Empleado');
   pintarVersion();   // cabecera y pie de Ajustes; no bloquea el arranque
 
+  /* Tres cargos (migración 58). El encargado es un empleado con dos
+     añadidos de SOLO LECTURA, así que le valen las pestañas de empleado
+     tal cual y encima ve las marcadas .solo-supervision. */
   const esGestor = (role === 'manager');
+  const esEncargado = (role === 'encargado');
+  const esGestion = esGestor || esEncargado;
   document.querySelectorAll('.solo-gestor').forEach((e) => { e.hidden = !esGestor; });
   document.querySelectorAll('.solo-empleado').forEach((e) => { e.hidden = esGestor; });
+  document.querySelectorAll('.solo-supervision').forEach((e) => { e.hidden = !esGestion; });
   // Módulo de fichaje: visible si el negocio lo tiene activo (o, mientras
   // dure la transición, si la cuenta es probadora). Ver migración 44.
   document.querySelectorAll('.solo-probador').forEach((e) => {
     // respeta también la separación de rol: si es panel de gestor y soy empleado, sigue oculto
     const esDeGestor = e.classList.contains('solo-gestor');
     const esDeEmpleado = e.classList.contains('solo-empleado');
+    const esDeSupervision = e.classList.contains('solo-supervision');
     let ocultarPorRol = false;
     if (esDeGestor && !esGestor) ocultarPorRol = true;
     if (esDeEmpleado && esGestor) ocultarPorRol = true;
+    if (esDeSupervision && !esGestion) ocultarPorRol = true;
     e.hidden = !ctx.fichajeActivo || ocultarPorRol;
   });
 
@@ -258,6 +269,10 @@ function mostrarApp(session, role, biz) {
     ofrecerAvisos();
     pintarTablon('tablon-empleado');
     pintarTablon('tablon-emp-hoy');
+
+    /* El encargado ve además la pantalla del equipo: es la misma del
+       gestor y se abre sola al pulsar su pestaña (ver cambiarPestana).
+       Lo único que cambia es que va en modo lectura — ctx.supervision. */
     cambiarPestana('emp-hoy');
   }
 
@@ -356,7 +371,8 @@ async function cargarNegocio(session) {
   ctx.fichajeActivo = fichajeDelNegocio || ctx.esProbador;
 
   ctx.workerId = null;
-  if (rol === 'employee') {
+  // El encargado también ficha: necesita su ficha de trabajador igual que el empleado
+  if (rol !== 'manager') {
     const { data: w } = await sb
       .from('workers').select('id')
       .eq('business_id', biz.id)
@@ -390,7 +406,8 @@ async function pintarSelectorNegocio(actual) {
   for (const n of lista) {
     const o = document.createElement('option');
     o.value = n.id;
-    o.textContent = n.nombre + (n.rol === 'employee' ? ' · empleado' : '');
+    const suf = { employee: ' · empleado', encargado: ' · encargado' };
+    o.textContent = n.nombre + (suf[n.rol] || '');
     if (n.id === actual) o.selected = true;
     sel.appendChild(o);
   }

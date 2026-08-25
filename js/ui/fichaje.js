@@ -378,7 +378,12 @@ async function pintarDetalle() {
   const caja = document.createElement('div');
   caja.id = 'det-arbol';
   cont.appendChild(caja);
-  await pintarArbolRegistro(caja, detWorker.id, { worker: detWorker, exportar: true });
+  /* El encargado no exporta: el PDF y el CSV llevan NIF y nº de la
+     Seguridad Social, que no ve (equipo_datos_legales sigue exigiendo
+     is_manager, así que saldrían en blanco de todos modos). */
+  await pintarArbolRegistro(caja, detWorker.id, {
+    worker: detWorker, exportar: !ctx.supervision,
+  });
 }
 
 /* Retraso: si la entrada es más tarde que el inicio previsto de ese día */

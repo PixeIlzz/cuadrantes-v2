@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-08-23 · v97 · migración SQL 57
+**Última actualización:** 2026-08-25 · v98 · migración SQL 58
 
 ---
 
@@ -106,12 +106,46 @@ equipo habría duplicado código que se desincroniza. La excepción son razón
 social y CIF, que se piden en el paso 2 porque si no se piden al principio no
 se rellenan nunca y el PDF legal sale incompleto.
 
-### Tres niveles de permiso, no dos
+### Cuatro niveles de permiso
 
 - `profiles.es_admin` — **dueño de la plataforma**. Emite códigos de alta, ve
   todas las empresas y las suspende. **No le da acceso a los datos de nadie.**
 - `memberships.role = 'manager'` — dueño de **un** negocio.
+- `memberships.role = 'encargado'` — supervisa **en solo lectura** (migración 58).
 - `memberships.role = 'employee'` — trabajador de un negocio.
+
+### El encargado (v98 · migración 58)
+
+Un trabajador normal —ficha, tiene su registro, sus turnos y sus solicitudes—
+que además ve el estado del equipo y sus fichajes, **sin poder tocar nada**.
+Se le pone desde el desplegable de cada ficha en Equipo, con un aviso que
+enumera qué gana y qué pierde antes de aplicarlo.
+
+**`is_manager()` NO se toca.** Es la pieza de la que cuelgan 15 políticas, casi
+todas de escritura: si el encargado entrara por ahí tendría permiso para
+modificar cuadrantes, equipo, ajustes y fichajes. Se añade `is_encargado()` y
+se ensanchan **solo las políticas de SELECT** que necesita, como políticas
+nuevas PERMISSIVE que se suman a las que ya había — ninguna existente se
+modifica. `puede_supervisar()` = manager o encargado, y solo la usan
+`jornada_hoy()` y `registro_arbol()`, que antes exigían ser gestor.
+
+**No ve NIF ni NSS**: `equipo_datos_legales()` sigue exigiendo `is_manager`, así
+que tampoco puede sacar el PDF ni el CSV legales (`exportar: !ctx.supervision`
+en el detalle de fichaje). Son datos personales de sus compañeros que no
+necesita para supervisar.
+
+**Los cuadrantes publicados los ve por la vista de empleado**, que ya era de
+solo lectura y ya pintaba la rejilla completa de todo el equipo. Por eso el
+encargado NO recibe el cuadrante del gestor: habría que desactivarle el
+arrastrar y soltar, el autoguardado y la publicación, y ahí es donde más fácil
+se escapa un control sin bloquear. Solo gana la pestaña **Fichaje**, marcada
+en el HTML con la clase `.solo-supervision`.
+
+**Tres cerrojos en `cambiar_cargo()`**: solo el gestor; no puedes cambiarte el
+cargo a ti mismo —si no, un gestor se degrada y deja el negocio sin nadie que
+pueda administrarlo, sin vuelta atrás desde la app—; y nunca se queda el
+negocio sin gestores. Además el trabajador necesita cuenta: el cargo vive en
+`memberships`, que cuelga de un perfil, y quien ficha sin app no tiene ninguno.
 
 ### Consola de plataforma (v81)
 El admin **no entra en la app de gestor**: aterriza en `#vista-admin`, una
@@ -412,9 +446,9 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v97 |
-| Service worker (`sw.js` → `VERSION`) | v97 |
-| Migración SQL | 57 (**56 y 57 pendientes; 44–55 ya ejecutadas**) |
+| App (`js/version.js` → `APP_VERSION`) | v98 |
+| Service worker (`sw.js` → `VERSION`) | v98 |
+| Migración SQL | 58 (**56, 57 y 58 pendientes; 44–55 ya ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
 El fichaje se abre con `fichaje_activo(negocio) OR soy_probador()` desde la
@@ -427,7 +461,7 @@ migración 44 (el `OR` es la transición; ver pendiente 2).
 así que el trigger que impide borrar a un trabajador con fichajes ya existe
 en la base.
 
-**Pendiente: ejecutar la 056 y la 057, y desplegar la v97.** Cierran lo que la
+**Pendiente: ejecutar la 056, la 057 y la 058, y desplegar la v98.** Cierran lo que la
 055 dejó a medias — ver «La baja saca de los cuadrantes» y «Datos legales de
 las bajas» más abajo.
 
