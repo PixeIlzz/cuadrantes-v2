@@ -63,7 +63,13 @@ function cambiarPestana(nombre) {
   if (nombre === 'hoy') abrirHoy();
   // El tablón se editaba desde Ajustes; desde la v99 vive aquí (ver index.html)
   if (nombre === 'tareas') { abrirTareas(); abrirAvisos(); }
-  if (nombre === 'emp-hoy') abrirEmpHoy();
+  /* El encargado tiene UN solo "Hoy": el suyo de empleado, con el panel
+     del equipo añadido debajo. Antes se le daba además la pestaña del
+     gestor y le salían dos pestañas llamadas igual. */
+  if (nombre === 'emp-hoy') {
+    abrirEmpHoy();
+    if (ctx.supervision) abrirHoy($('emp-hoy-equipo'));
+  }
   if (nombre === 'equipo') abrirEquipo();
   if (nombre === 'cuadrante') abrirCuadrante();
   if (nombre === 'programar') abrirProgramadas();
@@ -271,8 +277,9 @@ function mostrarApp(session, role, biz) {
     pintarTablon('tablon-empleado');
     pintarTablon('tablon-emp-hoy');
 
-    /* El encargado suma las pantallas de organización del día: Hoy (el
-       panel completo del gestor), Tareas y el tablón. Los módulos son los
+    /* El encargado suma la organización del día: el panel del equipo se
+       le añade DENTRO de su propio "Hoy" (ver cambiarPestana), más las
+       pestañas de Tareas y avisos y de Fichaje. Los módulos son los
        MISMOS del gestor —no hay una copia en modo lectura— y lo que le
        está vedado se lo corta la RLS, no la interfaz. Las pantallas que
        no puede tocar sencillamente no las tiene (ver .solo-supervision). */
@@ -281,11 +288,17 @@ function mostrarApp(session, role, biz) {
       initTareas();
       initAvisos();
       refrescarContadorTareas();
-      pintarTablon('tablon-hoy');
-      cambiarPestana('hoy');
-    } else {
-      cambiarPestana('emp-hoy');
+
+      /* Las pestañas de supervisión están antes en el HTML porque ahí es
+         donde le tocan al gestor. Al encargado le saldrían delante de su
+         "Hoy", que es donde aterriza, así que se mandan al final. */
+      const barra = document.querySelector('.tabs') || document.querySelector('.tab-btn').parentNode;
+      for (const t of ['fichaje', 'tareas']) {
+        const b = document.querySelector('.tab-btn[data-tab="' + t + '"]');
+        if (b && barra) barra.appendChild(b);
+      }
     }
+    cambiarPestana('emp-hoy');
   }
 
   // Si el gestor ha llegado escaneando el QR de un kiosco, completar la vinculación.

@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-08-25 · v99 · migración SQL 59
+**Última actualización:** 2026-08-25 · v100 · migración SQL 59
 
 ---
 
@@ -140,9 +140,9 @@ encargado NO recibe el cuadrante del gestor: habría que desactivarle el
 arrastrar y soltar, el autoguardado y la publicación, y ahí es donde más fácil
 se escapa un control sin bloquear.
 
-**Qué pestañas gana** (marcadas `.solo-supervision` en el HTML): **Hoy** —el
-panel completo del gestor: quién trabaja, quién libra, vacaciones, cobertura
-de turnos—, **Tareas y avisos**, y **Fichaje**.
+**Qué pestañas gana** (marcadas `.solo-supervision` en el HTML): **Tareas y
+avisos** y **Fichaje**. El panel del equipo no es una pestaña aparte: se le
+añade dentro de su propio «Hoy» — ver abajo.
 
 ### El encargado organiza el día (v99 · migración 59)
 
@@ -165,6 +165,23 @@ descoloca a la plantilla y un fichaje corregido toca un registro legal.
 - **Los módulos son los mismos del gestor**, no una copia en modo lectura. Lo
   que no puede hacer se lo corta la RLS; las pantallas que no le tocan
   sencillamente no las tiene.
+
+### Un solo «Hoy» para el encargado (v100)
+
+La v99 le dio la pestaña `hoy` del gestor **además** de su `emp-hoy`, así que
+le salían **dos pestañas llamadas Hoy**. Se juntan en una:
+
+- `tab-hoy` vuelve a ser `.solo-gestor`. El encargado usa `emp-hoy`, que es el
+  suyo —su turno, sus vacaciones, sus próximos turnos— y **debajo** se le
+  añade el panel del equipo dentro de `#emp-hoy-equipo`.
+- `abrirHoy(destino)` acepta un contenedor. Cuando va empotrado **se salta la
+  cabecera con la fecha** (arriba ya hay una) y pinta en su lugar un título
+  «El equipo hoy» que separa lo suyo de lo del equipo.
+- La composición se hace en `app.js` (`cambiarPestana`), que es la capa de
+  cableado, y no importando `hoy.js` desde `empleado.js`.
+- Las pestañas de supervisión están antes en el HTML porque ahí le tocan al
+  gestor; al encargado se le **reordenan al final** en el arranque, o le
+  saldrían delante de su «Hoy», que es donde aterriza.
 
 ⚠ **La pestaña Fichaje sigue condicionada a `ctx.fichajeActivo`** (lleva
 `.solo-probador`), así que en un negocio con el registro de jornada apagado el
@@ -477,8 +494,8 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v99 |
-| Service worker (`sw.js` → `VERSION`) | v99 |
+| App (`js/version.js` → `APP_VERSION`) | v100 |
+| Service worker (`sw.js` → `VERSION`) | v100 |
 | Migración SQL | 59 (**56–59 pendientes; 44–55 ya ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
@@ -492,7 +509,7 @@ migración 44 (el `OR` es la transición; ver pendiente 2).
 así que el trigger que impide borrar a un trabajador con fichajes ya existe
 en la base.
 
-**Pendiente: ejecutar de la 056 a la 059, y desplegar la v99.** Cierran lo que la
+**Pendiente: ejecutar de la 056 a la 059, y desplegar la v100.** Cierran lo que la
 055 dejó a medias — ver «La baja saca de los cuadrantes» y «Datos legales de
 las bajas» más abajo.
 

@@ -27,8 +27,14 @@ const hoyIso = () => {
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 };
 
-export async function abrirHoy() {
-  const cont = $('panel-hoy');
+/* destino: al encargado este panel se le pinta DENTRO de su "Hoy" de
+   empleado, debajo de sus turnos, para que tenga una sola pestaña Hoy y
+   no dos. Cuando va empotrado se salta la cabecera con la fecha —arriba
+   ya hay una— y en su lugar va un título que separa lo suyo del equipo. */
+export async function abrirHoy(destino = null) {
+  const empotrado = !!destino;
+  const cont = destino || $('panel-hoy');
+  if (!cont) return;
   cont.innerHTML = '<span class="empty-note">Cargando…</span>';
   try {
     const hoy = hoyIso();
@@ -43,7 +49,14 @@ export async function abrirHoy() {
     ]);
 
     cont.innerHTML = '';
-    cont.appendChild(cabecera(hoy, semana, lunes));
+    if (empotrado) {
+      const sep = document.createElement('h2');
+      sep.className = 'hoy-sep';
+      sep.textContent = 'El equipo hoy';
+      cont.appendChild(sep);
+    } else {
+      cont.appendChild(cabecera(hoy, semana, lunes));
+    }
     if (pendientes > 0) cont.appendChild(tarjetaSolicitudes(pendientes));
     cont.appendChild(await tarjetaTareas());
     cont.appendChild(await tarjetaTurnosHoy(hoy, lunes, semana, equipo));

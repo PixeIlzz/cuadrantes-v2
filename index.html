@@ -227,7 +227,7 @@
   <span class="app-version ver-chip" title="Versión de la aplicación"></span>
   <span id="sync-status"></span>
   <nav class="tabs">
-    <button class="tab-btn active solo-supervision" data-tab="hoy">Hoy</button>
+    <button class="tab-btn active solo-gestor" data-tab="hoy">Hoy</button>
     <button class="tab-btn solo-gestor" data-tab="cuadrante">Cuadrante</button>
     <button class="tab-btn solo-gestor" data-tab="programar">Programadas</button>
     <button class="tab-btn solo-gestor" data-tab="equipo">Equipo</button>
@@ -261,7 +261,7 @@
 <main>
   <!-- ============ TAB CUADRANTE ============ -->
   <!-- ============ TAB HOY (gestor) ============ -->
-  <section class="solo-supervision" id="tab-hoy">
+  <section class="solo-gestor" id="tab-hoy">
     <div class="tablon" id="tablon-hoy" hidden></div>
     <div id="panel-hoy"></div>
   </section>
@@ -737,6 +737,10 @@
       <h2>Próximos turnos</h2>
       <div id="emp-proximos"></div>
     </div>
+    <!-- Solo el encargado: el panel del equipo se añade DEBAJO de lo suyo,
+         para que tenga un único "Hoy" y no dos pestañas con el mismo
+         nombre. Lo rellena abrirHoy() desde app.js. -->
+    <div id="emp-hoy-equipo"></div>
   </section>
 
   <!-- ============ EMPLEADO · AJUSTES ============ -->
