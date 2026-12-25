@@ -89,6 +89,7 @@ async function pintarSemana() {
   const DAYS = cfg.days || [];
   const ROLES = cfg.roles || [];
   const notas = s.notes || {};
+  const cerrados = s.closed_days || [];
 
   const filas = await asignacionesDe(s.id);
   const cells = {};
@@ -115,7 +116,13 @@ async function pintarSemana() {
       col.appendChild(hor);
     }
 
-    if (dayHasAll(d.id)) {
+    if (cerrados.includes(d.id)) {
+      col.classList.add('closed-day');
+      const block = document.createElement('div');
+      block.className = 'all-day';
+      block.innerHTML = '<div class="chip closed-chip all-day-chip solo-lectura"><span>CERRADO</span></div>';
+      col.appendChild(block);
+    } else if (dayHasAll(d.id)) {
       const block = document.createElement('div');
       block.className = 'all-day';
       block.innerHTML = '<div class="chip all-chip all-day-chip"><span>TODOS</span></div>';
@@ -263,7 +270,20 @@ async function tarjetaHoyTurnos(hoy, enVacaciones) {
       p.appendChild(el);
     }
   }
-  if (!tengo) p.appendChild(nota('Hoy no tienes turno asignado.'));
+  const cerrados = sem.closed_days || [];
+  const cerradas = columnas.filter((c) => cerrados.includes(c.id));
+  const todoCerrado = cerradas.length === columnas.length;
+  if (!tengo) {
+    p.appendChild(nota(todoCerrado ? 'Hoy está cerrado.' : 'Hoy no tienes turno asignado.'));
+  }
+  // Cerrado solo en parte (la noche, por ejemplo): se dice cuál, en su propia línea
+  if (!todoCerrado) {
+    for (const c of cerradas) {
+      const linea = document.createElement('div');
+      linea.appendChild(nota(c.label + ': cerrado.'));
+      p.appendChild(linea);
+    }
+  }
 
   // Notas del día que escribió el gestor
   const notas = sem.notes || {};

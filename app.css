@@ -231,6 +231,9 @@ button{font:inherit;cursor:pointer}
 .worker-card.all-card{background:var(--oscuro);color:var(--sobre-oscuro);border-color:var(--oscuro)}
 .worker-card.all-card .w-hours{color:var(--sobre-oscuro-2)}
 .worker-card.all-card.selected{box-shadow:0 0 0 3px var(--t-azu-brd)}
+/* CERRADO: gris y discontinuo, para que no se confunda con TODOS */
+.worker-card.closed-card{background:var(--gris-bg);color:var(--ink);border-style:dashed;border-color:var(--ink-soft)}
+.worker-card.closed-card.selected{border-color:var(--ink);box-shadow:0 0 0 3px var(--gris-brd)}
 .worker-card.vac{border-color:var(--t-cya-acc)}
 .worker-card .w-vac{
   font-size:.68rem;color:var(--t-cya-acc);font-weight:700;margin-top:3px;white-space:nowrap;
@@ -289,6 +292,7 @@ button{font:inherit;cursor:pointer}
 .chip .x{color:var(--bad);font-weight:700;font-size:.85rem;line-height:1}
 .chip.all-chip{background:var(--oscuro);color:var(--sobre-oscuro);border-color:var(--oscuro)}
 .chip.all-chip .x{color:var(--t-roj-cl)}
+.chip.closed-chip{background:var(--gris-bg);color:var(--ink);border:2px dashed var(--ink-soft);letter-spacing:.04em}
 .chip.hl{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .chip.chip-vac{border-color:var(--t-cya-acc);background:var(--t-cya-bg)}
 .all-day{
@@ -299,6 +303,12 @@ button{font:inherit;cursor:pointer}
 .all-day-chip{width:100%;justify-content:center;font-size:.95rem;padding:10px}
 .all-day-chip span:first-child{flex:1;text-align:center}
 .all-day-note{font-size:.72rem;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em}
+/* Columna cerrada: apagada y lisa. Tres clases para ganar también al rayado
+   de .all-day en el tema oscuro. */
+.day-col.closed-day{border-style:dashed;border-color:var(--gris-brd)}
+.day-col.closed-day .day-name,
+.day-col.closed-day .day-horario{opacity:.65}
+.day-col.closed-day .all-day{background:var(--card)}
 
 /* ---------- Notas por día ---------- */
 .day-note{padding:6px 7px 8px;border-top:1px dashed var(--line)}
@@ -982,6 +992,10 @@ button{font:inherit;cursor:pointer}
 .persona-chip.rol-2{border-color:var(--coc);background:var(--coc-bg);color:var(--coc)}
 .persona-todos{
   border-color:var(--ink);background:var(--oscuro);color:var(--sobre-oscuro);
+  padding:7px 16px;font-size:.88rem;
+}
+.persona-cerrado{
+  border-style:dashed;border-color:var(--ink-soft);background:var(--gris-bg);color:var(--ink);
   padding:7px 16px;font-size:.88rem;
 }
 .hoy-col{

@@ -232,7 +232,13 @@ async function tarjetaTurnosHoy(hoy, lunes, semana, equipo) {
     bloque.appendChild(h);
 
     const delDia = filas.filter((a) => a.day_id === col.id);
-    if (delDia.some((a) => a.is_all)) {
+    if ((semana.closed_days || []).includes(col.id)) {
+      const chip = document.createElement('span');
+      chip.className = 'persona-chip persona-cerrado';
+      chip.textContent = 'CERRADO';
+      bloque.appendChild(chip);
+      algo = true;
+    } else if (delDia.some((a) => a.is_all)) {
       const chip = document.createElement('span');
       chip.className = 'persona-chip persona-todos';
       chip.textContent = 'TODOS';
@@ -403,6 +409,7 @@ async function tarjetaMinimos(semana) {
 
   const fallos = [];
   for (const d of DAYS) {
+    if ((semana.closed_days || []).includes(d.id)) continue;   // cerrado: no hay mínimos
     if (conTodos.has(d.id)) continue;
     for (const r of ROLES) {
       const n = cuenta[d.id + '|' + r.id] || 0;

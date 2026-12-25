@@ -14,12 +14,15 @@ import { descargarPNG, compartirPNG, imprimir } from './exportar.js';
 import { ctx } from '../auth.js';
 
 const ALL_ID = 'ALL';
+// Marca de la tarjeta CERRADO: se selecciona como TODOS, pero no es una asignación
+const CLOSED_ID = 'CLOSED';
 const $ = (id) => document.getElementById(id);
 
 /* ---------- Estado del editor ---------- */
 let semana = null;        // fila de weeks
 let cells = {};           // 'dia|puesto' -> [workerId | 'ALL']
 let notas = {};           // {dia: 'texto'}
+let cerrados = new Set(); // ids de columna cerrados (nunca tienen gente)
 let equipo = [];          // trabajadores con vacaciones
 let selectedId = null;
 let DAYS = [];            // del config_snapshot de la semana
@@ -41,6 +44,8 @@ const workerById = (id) => equipo.find((w) => w.id === id);
 function dayHasAll(dayId) {
   return ROLES.some((r) => cellList(dayId, r.id).includes(ALL_ID));
 }
+const dayClosed = (id) => cerrados.has(id);
+const AVISO_CERRADO = 'Ese turno está cerrado. Quita el CERRADO para asignar gente.';
 function clearDay(dayId) {
   for (const r of ROLES) cells[cellKey(dayId, r.id)] = [];
 }
@@ -79,20 +84,28 @@ function scheduleSave() {
   if (!semana) return;
   setSync('saving');
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    try {
-      await guardarSemana(semana.id, filasParaGuardar(), notas);
-      setSync('ok');
-      // Si la semana ya la ve el equipo, marcar cambio sin avisar (persistente)
-      if (semana && esVisible(semana)) {
-        marcarPendiente(semana.id, true);
-        refrescarBannerCambios();
-      }
-    } catch (err) {
-      setSync('err');
-      toast(err.message);
+  saveTimer = setTimeout(guardarPendiente, 700);
+}
+/* Guarda lo que hay en el editor. La semana se captura al empezar: durante
+   el await se puede haber cambiado a otra. Devuelve false si no se guardó. */
+async function guardarPendiente() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const s = semana;
+  try {
+    await guardarSemana(s.id, filasParaGuardar(), notas, [...cerrados]);
+    setSync('ok');
+    // Si la semana ya la ve el equipo, marcar cambio sin avisar (persistente)
+    if (esVisible(s)) {
+      marcarPendiente(s.id, true);
+      refrescarBannerCambios();
     }
-  }, 700);
+    return true;
+  } catch (err) {
+    setSync('err');
+    toast(err.message);
+    return false;
+  }
 }
 /* Semanas con cambios sin avisar (por id). Se persiste para sobrevivir recargas. */
 const CLAVE_PEND = 'staffpoint-cambios-pendientes';
@@ -161,6 +174,13 @@ function filasParaGuardar() {
 async function cargar(startIso) {
   if (cargando) return;
   cargando = true;
+  /* Lo pendiente se guarda ANTES de tocar el estado. Si el temporizador
+     saltara a media carga, escribiría el editor a medio cambiar sobre otra
+     semana. Si falla, no se cambia de semana y lo editado sigue en pantalla. */
+  if (saveTimer !== null && !(await guardarPendiente())) {
+    cargando = false;
+    return;
+  }
   setSync('');
   $('grid').innerHTML = '<span class="empty-note">Cargando semana…</span>';
   try {
@@ -169,7 +189,18 @@ async function cargar(startIso) {
        como "?". Se resuelve el nombre, pero no sale en la tira lateral: no
        se le puede asignar nada nuevo (ver renderStrip). */
     equipo = await listarEquipo({ incluirBajas: true });
-    semana = await obtenerOCrearSemana(startIso);
+    /* Semana y asignaciones se piden enteras antes de tocar el estado, para
+       que este cambie de golpe, sin ningún await por medio. */
+    const nueva = await obtenerOCrearSemana(startIso);
+    const asignaciones = await cargarAsignaciones(nueva.id);
+    // Una edición hecha mientras tanto es de la semana anterior: se guarda ya
+    while (saveTimer !== null) {
+      if (await guardarPendiente()) continue;
+      cargando = false;
+      renderStrip(); renderGrid();
+      return;
+    }
+    semana = nueva;
 
     const cfg = semana.config_snapshot || {};
     DAYS = cfg.days || [];
@@ -181,8 +212,10 @@ async function cargar(startIso) {
       if (v !== null && v !== undefined && String(v).trim() !== '') notas[k] = String(v);
     }
 
+    cerrados = new Set(semana.closed_days || []);
+
     cells = {};
-    for (const a of await cargarAsignaciones(semana.id)) {
+    for (const a of asignaciones) {
       cellList(a.day_id, a.position_id).push(a.is_all ? ALL_ID : a.worker_id);
     }
 
@@ -266,6 +299,14 @@ function renderStrip() {
   all.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', ALL_ID));
   strip.appendChild(all);
 
+  const closed = document.createElement('div');
+  closed.className = 'worker-card closed-card' + (selectedId === CLOSED_ID ? ' selected' : '');
+  closed.innerHTML = '<div class="w-name">CERRADO</div><div class="w-hours">No se abre</div>';
+  closed.draggable = true;
+  closed.addEventListener('click', () => toggleSelect(CLOSED_ID));
+  closed.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', CLOSED_ID));
+  strip.appendChild(closed);
+
   // Solo gente de alta: a quien está de baja no se le asignan turnos nuevos
   for (const w of equipo.filter((x) => x.active !== false)) {
     const used = usedShifts(w.id);
@@ -335,6 +376,34 @@ function renderGrid() {
       return nd;
     };
 
+    if (dayClosed(d.id)) {
+      col.classList.add('closed-day');
+      const block = document.createElement('div');
+      block.className = 'all-day';
+      const chip = document.createElement('div');
+      chip.className = 'chip closed-chip all-day-chip';
+      chip.title = 'Quitar el cerrado';
+      chip.innerHTML = '<span>CERRADO</span><span class="x">✕</span>';
+      chip.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        cerrados.delete(d.id);
+        renderStrip(); renderGrid(); scheduleSave();
+      });
+      block.appendChild(chip);
+      block.addEventListener('click', () => {
+        if (selectedId && selectedId !== CLOSED_ID) toast(AVISO_CERRADO);
+      });
+      block.addEventListener('dragover', (e) => e.preventDefault());
+      block.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer.getData('text/plain') !== CLOSED_ID) toast(AVISO_CERRADO);
+      });
+      col.appendChild(block);
+      col.appendChild(makeNote());
+      grid.appendChild(col);
+      continue;
+    }
+
     if (dayHasAll(d.id)) {
       const block = document.createElement('div');
       block.className = 'all-day';
@@ -343,17 +412,20 @@ function renderGrid() {
       chip.innerHTML = '<span>TODOS</span><span class="x">✕</span>';
       chip.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        if (selectedId === CLOSED_ID) { cerrarColumna(d.id); return; }
         clearDay(d.id);
         renderStrip(); renderGrid(); scheduleSave();
       });
       block.appendChild(chip);
       block.addEventListener('click', () => {
-        if (selectedId && selectedId !== ALL_ID)
+        if (selectedId === CLOSED_ID) cerrarColumna(d.id);
+        else if (selectedId && selectedId !== ALL_ID)
           toast('Ese día está cubierto por TODOS. Quítalo para asignar por puestos.');
       });
       block.addEventListener('dragover', (e) => e.preventDefault());
       block.addEventListener('drop', (e) => {
         e.preventDefault();
+        if (e.dataTransfer.getData('text/plain') === CLOSED_ID) { cerrarColumna(d.id); return; }
         toast('Ese día está cubierto por TODOS. Quítalo para asignar por puestos.');
       });
       col.appendChild(block);
@@ -413,6 +485,8 @@ function renderGrid() {
         if (data.startsWith('move|')) {
           const [, fromDay, fromRole, fromIdx, wid] = data.split('|');
           if (fromDay === d.id && fromRole === r.id) return;
+          // Antes del splice: si no, la persona saldría de su sitio y no entraría en ninguno
+          if (dayClosed(d.id)) { toast(AVISO_CERRADO); return; }
           if (dayHasAll(d.id)) { toast('Ese día está cubierto por TODOS. Quítalo para asignar por puestos.'); return; }
           if (fromDay !== d.id) {
             for (const ro of ROLES) {
@@ -441,6 +515,11 @@ function renderGrid() {
 
 /* ---------- Colocación ---------- */
 function assign(dayId, roleId, id) {
+  if (dayClosed(dayId)) {
+    if (id !== CLOSED_ID) toast(AVISO_CERRADO);
+    return;
+  }
+  if (id === CLOSED_ID) { cerrarColumna(dayId); return; }
   if (dayHasAll(dayId)) {
     toast('Ese día está cubierto por TODOS. Quítalo para asignar por puestos.');
     return;
@@ -469,6 +548,31 @@ function assign(dayId, roleId, id) {
   }
   cellList(dayId, roleId).push(id);
   if (!vacWarn && usedShifts(w.id) > w.weekly_shifts) toast(w.name + ' tiene turnos de más esta semana');
+  renderStrip(); renderGrid(); scheduleSave();
+}
+
+/* Marca la columna como cerrada. Si tiene gente se pregunta antes, porque
+   se quita: una columna cerrada nunca guarda asignaciones. */
+async function cerrarColumna(dayId) {
+  if (dayClosed(dayId)) return;
+  /* Todas las celdas de la columna, no solo las de los puestos actuales: una
+     asignación huérfana haría que el servidor descartara el cerrado. */
+  const claves = () => Object.keys(cells).filter((k) => k.startsWith(dayId + '|'));
+  const gente = claves().flatMap((k) => cells[k]);
+  if (gente.length) {
+    const weekId = semana.id;
+    const day = DAYS.find((x) => x.id === dayId);
+    const ok = await confirmar(
+      day.label + (gente.includes(ALL_ID)
+        ? ' tiene puesto a TODOS. Al marcarlo como cerrado se quita. ¿Continuar?'
+        : ' tiene ' + gente.length
+          + (gente.length === 1 ? ' persona puesta' : ' personas puestas')
+          + '. Al marcarlo como cerrado se quitan. ¿Continuar?'),
+      { textoOk: 'Cerrar turno' });
+    if (!ok || semana.id !== weekId) return;
+  }
+  for (const k of claves()) delete cells[k];
+  cerrados.add(dayId);
   renderStrip(); renderGrid(); scheduleSave();
 }
 
@@ -537,12 +641,12 @@ async function pintarTiraSemanas() {
 /* ---------- Vaciar semana ---------- */
 async function accionVaciar() {
   const ok = await confirmar(
-    'Se borrarán todos los turnos y notas de ' + etiquetaSemana(semana.start_date)
+    'Se borrarán todos los turnos, notas y días cerrados de ' + etiquetaSemana(semana.start_date)
     + '. La semana seguirá existiendo, pero vacía. ¿Continuar?',
     { textoOk: 'Vaciar semana', peligro: true });
   if (!ok) return;
   try {
-    cells = {}; notas = {};
+    cells = {}; notas = {}; cerrados = new Set();
     await guardarYa();
     renderStrip(); renderGrid();
     toast('Semana vaciada');
@@ -554,7 +658,7 @@ function datosParaExportar() {
   return {
     negocio: ctx.business.name,
     startDate: semana.start_date,
-    DAYS, ROLES, cells, notas,
+    DAYS, ROLES, cells, notas, cerrados,
     nombre: (id) => { const w = workerById(id); return w ? w.name : '?'; },
     vacDe: (id, iso) => { const w = workerById(id); return w ? onVacation(w, iso) : false; },
   };
@@ -572,6 +676,7 @@ async function accionCompartir() {
 function fallosDeMinimos() {
   const fallos = [];
   for (const d of DAYS) {
+    if (dayClosed(d.id)) continue;              // cerrado: no hay mínimos
     if (dayHasAll(d.id)) continue;              // día completo: no aplica
     for (const r of ROLES) {
       const n = cellList(d.id, r.id).length;
@@ -594,7 +699,8 @@ async function confirmarMinimos(accion) {
 
 async function guardarYa() {
   clearTimeout(saveTimer);
-  await guardarSemana(semana.id, filasParaGuardar(), notas);
+  saveTimer = null;
+  await guardarSemana(semana.id, filasParaGuardar(), notas, [...cerrados]);
   setSync('ok');
 }
 
@@ -681,7 +787,19 @@ async function accionCopiarDe() {
       'Se reemplazará todo el contenido de la semana en edición. ¿Continuar?',
       { textoOk: 'Copiar', peligro: true });
     if (!ok) return;
-    await copiarSemana(elegida, semana.id);
+    // Lo pendiente de guardar se descarta: si saltara ahora, pisaría lo copiado
+    const habiaPendiente = saveTimer !== null;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    try {
+      await copiarSemana(elegida, semana.id);
+    } catch (err) {
+      if (habiaPendiente) scheduleSave();   // no se copió: lo editado sí se guarda
+      throw err;
+    }
+    // Y lo tocado mientras se copiaba, igual
+    clearTimeout(saveTimer);
+    saveTimer = null;
     await cargar(semana.start_date);
     toast('Semana copiada');
   } catch (err) { toast(err.message); }

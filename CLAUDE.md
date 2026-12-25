@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-08-25 · v101 · migración SQL 59
+**Última actualización:** 2026-12-25 · v102 · migración SQL 60
 
 ---
 
@@ -111,7 +111,8 @@ se rellenan nunca y el PDF legal sale incompleto.
 - `profiles.es_admin` — **dueño de la plataforma**. Emite códigos de alta, ve
   todas las empresas y las suspende. **No le da acceso a los datos de nadie.**
 - `memberships.role = 'manager'` — dueño de **un** negocio.
-- `memberships.role = 'encargado'` — supervisa **en solo lectura** (migración 58).
+- `memberships.role = 'encargado'` — supervisa en solo lectura (migración 58),
+  salvo tareas y tablón, que sí puede escribir (migración 59).
 - `memberships.role = 'employee'` — trabajador de un negocio.
 
 ### El encargado (v98 · migración 58)
@@ -504,59 +505,57 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v101 |
-| Service worker (`sw.js` → `VERSION`) | v101 |
-| Migración SQL | 59 (**todas ejecutadas**) |
+| App (`js/version.js` → `APP_VERSION`) | v102 (**sin subir**: espera a la 060) |
+| Service worker (`sw.js` → `VERSION`) | v102 |
+| Migración SQL | 60 (hasta la 59 ejecutadas; **la 060, pendiente**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
 El fichaje se abre con `fichaje_activo(negocio) OR soy_probador()` desde la
 migración 44 (el `OR` es la transición; ver pendiente 2).
 
-### Dónde nos quedamos (2026-08-23)
+### Dónde nos quedamos (2026-12-25)
 
-**Justo ahora:** la v95 está desplegada y GitHub Pages la sirve (comprobado).
-**Las migraciones 044–055 ya están ejecutadas en Supabase**, incluida la 055,
-así que el trigger que impide borrar a un trabajador con fichajes ya existe
-en la base.
+**Pendiente: ejecutar la 060 y, después, subir la v102.** En ese orden: la app
+nueva pide la columna `weeks.closed_days` y sin ella no carga el cuadrante. Al
+revés no pasa nada, la v101 funciona con la 060 ya puesta.
 
-**Pendiente: ejecutar de la 056 a la 059, y desplegar la v100.** Cierran lo que la
-055 dejó a medias — ver «La baja saca de los cuadrantes» y «Datos legales de
-las bajas» más abajo.
+En producción está la v101. Las migraciones hasta la 059 las ejecutó Fran a mano
+en Supabase.
 
-⚠ **La v96/v97 NO se pueden desplegar antes que la 056**: `darDeBajaTrabajador()`
-llama a `baja_trabajador()`, que solo existe a partir de esa migración. Si se
-sube la app primero, dar de baja falla con un error de RPC inexistente. Es el
-orden inverso al de la v95, donde la app degradaba sola.
+Por comprobar:
 
-La 057 no tiene ese problema (solo relaja un filtro), pero sin ella el PDF de
-un dado de baja sale sin NIF ni NSS.
-
-En producción: **v77**, migraciones hasta la **43**. Revisión de seguridad
-aplicada (42 y 43) y **cero dependencias de CDN**: las cuatro librerías viven en
-`js/vendor/` y se cachean en el service worker, así que la PWA ya arranca sin
-conexión.
-
-**Sin ejecutar ni desplegar: de la migración 44 en adelante, y de la v78 en
-adelante.** Ninguna abre el fichaje a nadie nuevo.
-
-Lo primero al retomar:
-
-- **Ejecutar la 55 y desplegar la v95** (ver más abajo). Cierra un agujero por
-  el que la ✕ de Equipo destruía el registro de jornada de quien se iba. Va
-  antes que nada: mientras no esté, cada baja de un trabajador es una pérdida
-  de datos irreversible.
-- **El PDF y el CSV con datos reales** (pendiente 1). Sigue sin hacerse nunca, y
-  ahora que el cierre automático lleva días funcionando el registro debería estar
-  limpio por primera vez. Es lo que desbloquea todo lo demás.
-- Ejecutar la **44** y desplegar la **v78**. Después, y solo después del PDF,
-  encender el interruptor de Ajustes → Registro de jornada.
-- **Comprobar que el respaldo semanal está vivo** (migración 50): que el job de
-  `pg_cron` corrió el último domingo y que el repositorio privado tiene su
-  archivo. Es la única copia que cubre los cuatro años y nunca se ha verificado.
-- **Probar el alta de negocio de punta a punta** con un email de prueba: crear
-  cuenta, poner nombre, entrar como gestor, invitar a alguien. Es el recorrido
+- **Limpiar los fichajes de prueba** antes de dar el registro por bueno (ver
+  pendiente 1).
+- **Que el respaldo semanal está vivo** (migración 50): que el job de `pg_cron`
+  corrió el último domingo y que el repositorio privado tiene su archivo. Es la
+  única copia que cubre los cuatro años y nunca se ha verificado.
+- **El alta de negocio de punta a punta** con un email de prueba. Es el recorrido
   que hará cada cliente nuevo y nunca se ha ejecutado.
-- Comprobar qué hizo el cierre automático (`where origen = 'auto'`).
+- Qué hizo el cierre automático (`where origen = 'auto'`).
+
+### Turnos cerrados en el cuadrante (v102 · migración 60)
+
+Tarjeta **CERRADO** junto a TODOS: marca una columna —el viernes noche, por
+ejemplo— como que no se abre. Antes quedaba vacía, que se lee como un cuadrante a
+medio hacer y además hacía saltar el aviso de mínimos.
+
+- **Es propiedad de la columna, no una asignación**: va en `weeks.closed_days`
+  (ids de columna), no en `assignments`. Una columna cerrada nunca tiene gente; si
+  chocaran al guardar, gana la asignación para no perder turnos.
+- Si la columna tiene gente, se pregunta antes de quitarla.
+- Lo pintan el cuadrante del gestor, el del empleado, los dos «Hoy», el PNG y la
+  impresión. Copiar una semana copia sus cerrados, y van en las copias de seguridad.
+- **`turno_previsto()` devuelve `[]` si están cerradas TODAS las columnas del
+  día.** Sin eso caía al horario general del negocio y contaba como jornada
+  prevista, con su saldo negativo en el registro.
+- `save_week` cambió de firma: `p_closed` lleva default `null` («deja los cerrados
+  como estaban») para que un navegador con la versión anterior siga guardando.
+
+**Cambiar rápido de semana borraba la otra** (arreglado en la v102). El guardado
+del cuadrante espera 700 ms. Si se cambiaba de semana en ese hueco, el temporizador
+saltaba con la semana nueva ya puesta y las celdas todavía vacías, y guardaba
+**cero turnos** encima. Ahora `cargar()` guarda lo pendiente antes de cambiar, y el
+estado del editor se sustituye de golpe, sin ningún `await` por medio.
 
 ### Conservación del registro de jornada (v95 · migración 55)
 

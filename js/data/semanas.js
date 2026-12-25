@@ -38,7 +38,7 @@ export function etiquetaSemana(startIso) {
 export async function buscarSemana(startIso) {
   const { data, error } = await sb
     .from('weeks')
-    .select('id, start_date, status, publish_at, publish_at_manual, visibility, notes, config_snapshot')
+    .select('id, start_date, status, publish_at, publish_at_manual, visibility, notes, config_snapshot, closed_days')
     .eq('business_id', ctx.business.id)
     .eq('start_date', startIso)
     .maybeSingle();
@@ -53,7 +53,7 @@ export async function obtenerOCrearSemana(startIso) {
 
   const { data: existente, error: e1 } = await sb
     .from('weeks')
-    .select('id, start_date, status, publish_at, publish_at_manual, visibility, notes, config_snapshot')
+    .select('id, start_date, status, publish_at, publish_at_manual, visibility, notes, config_snapshot, closed_days')
     .eq('business_id', biz)
     .eq('start_date', startIso)
     .maybeSingle();
@@ -68,7 +68,7 @@ export async function obtenerOCrearSemana(startIso) {
       status: 'draft',
       config_snapshot: ctx.business.config,
     })
-    .select('id, start_date, status, publish_at, publish_at_manual, visibility, notes, config_snapshot')
+    .select('id, start_date, status, publish_at, publish_at_manual, visibility, notes, config_snapshot, closed_days')
     .single();
   if (e2) throw new Error('No se pudo crear la semana: ' + e2.message);
   return nueva;
@@ -85,11 +85,12 @@ export async function cargarAsignaciones(weekId) {
 }
 
 /* Guardado atómico de toda la semana vía RPC (ver 02_guardar_semana.sql) */
-export async function guardarSemana(weekId, filas, notas) {
+export async function guardarSemana(weekId, filas, notas, cerrados) {
   const { error } = await sb.rpc('save_week', {
     p_week_id: weekId,
     p_cells: filas,
     p_notes: notas,
+    p_closed: cerrados,
   });
   if (error) throw new Error('No se pudo guardar: ' + error.message);
 }

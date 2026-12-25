@@ -27,6 +27,9 @@ const C = {
   notaBrd: '#ecd98a',
   vac:     '#12657a',
   vacBg:   '#eaf7fa',
+  cerrado:    '#e9ebf0',
+  cerradoBrd: '#8a92a3',
+  cerradoTxt: '#4a5265',
 };
 
 /* Reparte un texto en varias líneas que quepan en un ancho dado */
@@ -55,10 +58,11 @@ function redondeado(ctx, x, y, w, h, r) {
 
 /* ---------------------------------------------------------------
    Dibuja la semana completa y devuelve el canvas
-   datos = { negocio, startDate, DAYS, ROLES, cells, notas, nombre(id), vacDe(id, iso) }
+   datos = { negocio, startDate, DAYS, ROLES, cells, notas, cerrados, nombre(id), vacDe(id, iso) }
    --------------------------------------------------------------- */
 export function dibujarCuadrante(datos, escala = 2) {
   const { negocio, startDate, DAYS, ROLES, cells, notas } = datos;
+  const cerrados = new Set(datos.cerrados || []);
 
   const COL = 200, GAP = 10, MARGEN = 28;
   const ALTO_CAB = 96;
@@ -70,15 +74,16 @@ export function dibujarCuadrante(datos, escala = 2) {
   // Altura necesaria por columna
   const medidas = DAYS.map((d) => {
     const tieneAll = ROLES.some((r) => (cells[d.id + '|' + r.id] || []).includes(ALL_ID));
+    const cerrada = cerrados.has(d.id);
     let alto = ALTO_DIA;
-    if (tieneAll) alto += 120;
+    if (cerrada || tieneAll) alto += 120;
     else {
       for (const r of ROLES) {
         const n = (cells[d.id + '|' + r.id] || []).length;
         alto += ALTO_ROL_CAB + Math.max(1, n) * (ALTO_CHIP + 4) + 8;
       }
     }
-    return { alto, tieneAll };
+    return { alto, tieneAll, cerrada };
   });
 
   const canvas = document.createElement('canvas');
@@ -142,7 +147,22 @@ export function dibujarCuadrante(datos, escala = 2) {
     ctx.textAlign = 'left';
     y += ALTO_DIA;
 
-    if (m.tieneAll) {
+    if (m.cerrada) {
+      ctx.fillStyle = C.cerrado;
+      redondeado(ctx, x + 14, y + 30, COL - 28, 44, 8);
+      ctx.fill();
+      ctx.strokeStyle = C.cerradoBrd;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = C.cerradoTxt;
+      ctx.font = '700 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('CERRADO', x + COL / 2, y + 58);
+      ctx.textAlign = 'left';
+      y += 120;
+    } else if (m.tieneAll) {
       ctx.fillStyle = C.tinta;
       redondeado(ctx, x + 14, y + 30, COL - 28, 44, 8);
       ctx.fill();

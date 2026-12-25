@@ -325,7 +325,7 @@ export async function exportarTodo() {
   const workers = await tabla('workers', 'id, name, weekly_shifts, active, sort_order, created_at');
   const vacations = await tabla('vacations', 'id, worker_id, start_date, end_date, source, note, created_at');
   const weeks = await tabla('weeks',
-    'id, start_date, status, publish_at, publish_at_manual, visibility, notes, config_snapshot, created_at');
+    'id, start_date, status, publish_at, publish_at_manual, visibility, notes, config_snapshot, closed_days, created_at');
   const requests = await tabla('requests',
     'id, worker_id, type, status, start_date, end_date, message, manager_note, resolved_at, created_at');
   const announcements = await tabla('announcements', 'id, text, pinned, active, expires_at, created_at');
@@ -421,6 +421,7 @@ export async function restaurarBackup(json, opciones = {}) {
       publish_at: w.publish_at, publish_at_manual: w.publish_at_manual || false,
       visibility: w.visibility || 'auto',
       notes: w.notes || {}, config_snapshot: w.config_snapshot || ctx.business.config,
+      closed_days: w.closed_days || [],   // las copias antiguas no lo traen
     }).select('id').single();
     if (error) throw new Error('Semana ' + w.start_date + ': ' + error.message);
 

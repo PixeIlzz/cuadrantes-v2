@@ -16,7 +16,7 @@ function negocioId() {
 export async function semanasVisibles() {
   const { data, error } = await sb
     .from('weeks')
-    .select('id, start_date, notes, config_snapshot')
+    .select('id, start_date, notes, config_snapshot, closed_days')
     .eq('business_id', negocioId())
     .order('start_date', { ascending: false });
   if (error) throw new Error('Semanas: ' + error.message);
