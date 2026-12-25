@@ -12,36 +12,83 @@ const fmtFecha = (iso) => new Date(iso).toLocaleDateString('es-ES',
   { day: 'numeric', month: 'short', year: 'numeric' });
 
 /* ---------------------------------------------------------------
-   Tablón de lectura: se inserta donde se le diga (empleado y gestor)
+   Lectura: completos en "Hoy" (gestor y empleado) y, en el resto de
+   pestañas, en una cinta de una línea que se desplaza.
    --------------------------------------------------------------- */
-export async function pintarTablon(contenedorId) {
-  const cont = $(contenedorId);
-  if (!cont) return;
+const TABLONES = ['tablon-hoy', 'tablon-emp-hoy'];
+const PX_POR_SEGUNDO = 45;
+let enInicio = true;
+let hayAvisos = false;
+
+/* La llama el enrutado al cambiar de pestaña. Al volver a "Hoy" se releen,
+   para ver lo publicado mientras la app seguía abierta. */
+export function situarAvisos(esInicio) {
+  enInicio = esInicio;
+  colocarCinta();
+  if (esInicio) refrescarAvisos();
+}
+
+async function refrescarAvisos() {
   try {
     const lista = await avisosVisibles();
-    cont.innerHTML = '';
-    cont.hidden = (lista.length === 0);
-    for (const a of lista) {
-      const el = document.createElement('div');
-      el.className = 'aviso' + (a.pinned ? ' aviso-pin' : '');
-      const txt = document.createElement('div');
-      txt.className = 'aviso-txt';
-      txt.textContent = a.text;
-      const pie = document.createElement('div');
-      pie.className = 'aviso-pie';
-      pie.textContent = (a.pinned ? '📌 Destacado · ' : '') + fmtFecha(a.created_at)
-        + (a.expires_at ? ' · hasta el ' + fmtFecha(a.expires_at) : '');
-      el.append(txt, pie);
-      cont.appendChild(el);
-    }
+    for (const id of TABLONES) pintarTablon($(id), lista);
+    pintarCinta(lista);
   } catch (err) {
-    cont.hidden = true;
-    console.warn('Tablón:', err.message);
+    console.warn('Tablón:', err.message);   // se queda lo último que se vio
   }
 }
 
+function pintarTablon(cont, lista) {
+  if (!cont) return;
+  cont.innerHTML = '';
+  cont.hidden = (lista.length === 0);
+  for (const a of lista) {
+    const el = document.createElement('div');
+    el.className = 'aviso' + (a.pinned ? ' aviso-pin' : '');
+    const txt = document.createElement('div');
+    txt.className = 'aviso-txt';
+    txt.textContent = a.text;
+    const pie = document.createElement('div');
+    pie.className = 'aviso-pie';
+    pie.textContent = (a.pinned ? '📌 Destacado · ' : '') + fmtFecha(a.created_at)
+      + (a.expires_at ? ' · hasta el ' + fmtFecha(a.expires_at) : '');
+    el.append(txt, pie);
+    cont.appendChild(el);
+  }
+}
+
+/* Dos copias iguales seguidas: al avanzar justo una, vuelve a empezar sin
+   que se note el salto. */
+function pintarCinta(lista) {
+  const cinta = $('cinta-avisos');
+  if (!cinta) return;
+  hayAvisos = lista.length > 0;
+  const textos = lista.map((a) => a.text.replace(/\s+/g, ' ').trim());
+  const copia = document.createElement('span');
+  copia.className = 'cinta-copia';
+  lista.forEach((a, i) => {
+    const el = document.createElement('span');
+    el.className = 'cinta-aviso';
+    el.textContent = (a.pinned ? '📌 ' : '') + textos[i];
+    copia.appendChild(el);
+  });
+  $('cinta-tira').replaceChildren(copia, copia.cloneNode(true));
+  cinta.setAttribute('aria-label', 'Avisos: ' + textos.join(' · ') + ' · Ver en Hoy');
+  colocarCinta();
+}
+
+function colocarCinta() {
+  const cinta = $('cinta-avisos');
+  if (!cinta) return;
+  cinta.hidden = enInicio || !hayAvisos;
+  if (cinta.hidden) return;
+  // Misma velocidad de lectura haya un aviso o diez. Oculta no se puede medir.
+  const tira = $('cinta-tira');
+  tira.style.animationDuration = Math.round(tira.offsetWidth / 2 / PX_POR_SEGUNDO) + 's';
+}
+
 /* ---------------------------------------------------------------
-   Gestión (pestaña Ajustes del gestor)
+   Gestión (pestaña Tareas y avisos)
    --------------------------------------------------------------- */
 export function initAvisos() {
   $('btn-nuevo-aviso').addEventListener('click', publicar);
@@ -68,6 +115,7 @@ async function publicar() {
 export async function abrirAvisos() {
   const cont = $('lista-avisos');
   if (!cont) return;
+  refrescarAvisos();   // se llama tras cada cambio: la cinta va al día
   cont.innerHTML = '<span class="empty-note">Cargando…</span>';
   try {
     const lista = await todosLosAvisos();

@@ -263,6 +263,13 @@
 </header>
 
 <main>
+  <!-- Avisos del tablón en una línea: en todas las pestañas menos en "Hoy",
+       que los enseña completos (ver ui/avisos.js) -->
+  <button class="cinta" id="cinta-avisos" type="button" hidden>
+    <span class="cinta-ico" aria-hidden="true">📢</span>
+    <span class="cinta-ven" aria-hidden="true"><span class="cinta-tira" id="cinta-tira"></span></span>
+  </button>
+
   <!-- ============ TAB CUADRANTE ============ -->
   <!-- ============ TAB HOY (gestor) ============ -->
   <section class="solo-gestor" id="tab-hoy">
@@ -275,7 +282,6 @@
       <button type="button" data-ir="cuadrante" aria-current="page">Editar semana</button>
       <button type="button" data-ir="programar">Todas las semanas</button>
     </div>
-    <div class="tablon" id="tablon-gestor" hidden></div>
     <div class="wk-barra">
       <div class="wk-cab">
         <button class="btn small wk-flecha" id="wk-prev" type="button" aria-label="Semana anterior">‹</button>
@@ -712,7 +718,6 @@
   </section>
 
   <section id="tab-emp-cuadrante" class="solo-empleado" hidden>
-    <div class="tablon" id="tablon-empleado" hidden></div>
     <div class="toolbar">
       <div class="week-picker">
         <button class="btn small" id="emp-prev" type="button" aria-label="Semana anterior">‹</button>

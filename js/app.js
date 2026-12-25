@@ -11,7 +11,7 @@ import { initEquipo, abrirEquipo } from './ui/equipo.js';
 import { initCuadrante, actualizarAvisoPestana, abrirCuadrante } from './ui/cuadrante.js';
 import { initProgramadas, abrirProgramadas } from './ui/programadas.js';
 import { initAjustes, abrirAjustes } from './ui/ajustes.js';
-import { initAvisos, abrirAvisos, pintarTablon } from './ui/avisos.js';
+import { initAvisos, abrirAvisos, situarAvisos } from './ui/avisos.js';
 import { initMigracion } from './ui/migracion.js';
 import { initPrivacidad } from './ui/privacidad.js';
 import { initNotificaciones, refrescarBadge, accionMarcarTodas, accionBorrarTodas, pintarPreferencias } from './ui/notificaciones.js';
@@ -63,6 +63,7 @@ function cambiarPestana(nombre) {
   document.querySelectorAll('.tab-btn[data-tab]').forEach((b) =>
     b.classList.toggle('active', b.dataset.tab === marcada));
   for (const t of PESTANAS) $('tab-' + t).hidden = (t !== nombre);
+  situarAvisos(nombre === 'hoy' || nombre === 'emp-hoy');
   if (nombre === 'hoy') abrirHoy();
   // El tablón se editaba desde Ajustes; desde la v99 vive aquí (ver index.html)
   if (nombre === 'tareas') { abrirTareas(); abrirAvisos(); }
@@ -92,6 +93,12 @@ document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
 // Selector "Editar semana / Todas las semanas" de Cuadrante
 document.querySelectorAll('.segmentado [data-ir]').forEach((btn) => {
   btn.addEventListener('click', () => cambiarPestana(btn.dataset.ir));
+});
+
+// La cinta de avisos lleva a "Hoy", donde se leen completos
+$('cinta-avisos')?.addEventListener('click', () => {
+  cambiarPestana(ctx.role === 'manager' ? 'hoy' : 'emp-hoy');
+  window.scrollTo(0, 0);
 });
 
 /* ---------- Vistas ---------- */
@@ -266,8 +273,6 @@ function mostrarApp(session, role, biz) {
     initTareas();
     refrescarContadorTareas();
     refrescarContador();              // aviso de pendientes al entrar
-    pintarTablon('tablon-gestor');
-    pintarTablon('tablon-hoy');
     if (ctx.fichajeActivo) {
       const bvk = $('btn-vincular-kiosko');
       if (bvk) bvk.onclick = () => escanearYVincular(ctx);
@@ -283,8 +288,6 @@ function mostrarApp(session, role, biz) {
     aplicarVisibilidadSolicitudes();
     initPushUI('btn-push-empleado');
     ofrecerAvisos();
-    pintarTablon('tablon-empleado');
-    pintarTablon('tablon-emp-hoy');
 
     /* El encargado suma la organización del día: el panel del equipo se
        le añade DENTRO de su propio "Hoy" (ver cambiarPestana), más las

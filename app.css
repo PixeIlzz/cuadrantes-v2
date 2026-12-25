@@ -616,6 +616,27 @@ button{font:inherit;cursor:pointer}
 .aviso-txt{font-size:.9rem;font-weight:600;line-height:1.4;white-space:pre-line}
 .aviso-pie{font-size:.75rem;color:var(--ink-soft);margin-top:4px}
 
+/* Cinta de avisos: una línea que se desplaza, fuera de "Hoy" */
+.cinta{
+  display:flex;align-items:center;gap:10px;width:100%;min-height:40px;margin-bottom:12px;
+  padding:0 12px;border:1px solid var(--t-azu-brd);border-radius:var(--radius);
+  background:var(--t-azu-bg);color:var(--ink);font:inherit;font-size:.85rem;font-weight:600;
+  text-align:left;cursor:pointer;
+}
+.cinta-ico{flex:0 0 auto}
+.cinta-ven{flex:1 1 auto;min-width:0;overflow:hidden}
+.cinta-tira{display:flex;width:max-content;min-width:200%;animation:cinta-pasa 20s linear infinite}
+.cinta-copia{flex:1 0 auto;white-space:nowrap}
+.cinta-aviso{padding-right:56px}
+.cinta:hover .cinta-tira,.cinta:focus-visible .cinta-tira{animation-play-state:paused}
+@keyframes cinta-pasa{to{transform:translateX(-50%)}}
+/* Quien pide menos movimiento la ve quieta y recortada con puntos suspensivos */
+@media (prefers-reduced-motion:reduce){
+  .cinta-tira{display:block;width:auto;min-width:0}
+  .cinta-copia{display:block;overflow:hidden;text-overflow:ellipsis}
+  .cinta-copia + .cinta-copia{display:none}
+}
+
 /* Formulario de publicación */
 .aviso-form{display:flex;flex-direction:column;gap:9px;margin-top:8px}
 .aviso-form textarea{

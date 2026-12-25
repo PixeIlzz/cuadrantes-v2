@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-12-25 · v103 · migración SQL 60
+**Última actualización:** 2026-12-25 · v104 · migración SQL 60
 
 ---
 
@@ -505,8 +505,8 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v103 |
-| Service worker (`sw.js` → `VERSION`) | v103 |
+| App (`js/version.js` → `APP_VERSION`) | v104 |
+| Service worker (`sw.js` → `VERSION`) | v104 |
 | Migración SQL | 60 (**todas ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
@@ -551,6 +551,11 @@ Por comprobar:
 - Mínimos: letra de 12px, 40px de alto táctil en móvil y contraste AA en los dos
   temas. Para rellenos con texto blanco, `--accent-fondo` y `--bad-fondo`, no
   `--accent`.
+
+- **Avisos del tablón (v104)**: completos solo en «Hoy». En las demás pestañas, una
+  cinta de una línea (`#cinta-avisos`) que se desplaza y lleva a «Hoy» al tocarla.
+  Todo en `ui/avisos.js`; `situarAvisos()` la muestra u oculta al cambiar de pestaña.
+  Con «reducir movimiento» activado en el dispositivo se queda quieta.
 
 **Mezcla de versiones al publicar.** GitHub Pages sirve con `max-age=600`, así que
 un navegador podía juntar el HTML nuevo con JS viejo de su caché. Desde la v103 el
