@@ -35,7 +35,16 @@ export async function abrirHoy(destino = null) {
   const empotrado = !!destino;
   const cont = destino || $('panel-hoy');
   if (!cont) return;
+  // Empotrado, el título va desde el primer momento: también si luego falla
+  const titulo = () => {
+    if (!empotrado) return;
+    const sep = document.createElement('h2');
+    sep.className = 'hoy-sep';
+    sep.textContent = 'El equipo hoy';
+    cont.prepend(sep);
+  };
   cont.innerHTML = '<span class="empty-note">Cargando…</span>';
+  titulo();
   try {
     const hoy = hoyIso();
     const lunes = lunesDe(new Date());
@@ -49,50 +58,61 @@ export async function abrirHoy(destino = null) {
     ]);
 
     cont.innerHTML = '';
-    if (empotrado) {
-      const sep = document.createElement('h2');
-      sep.className = 'hoy-sep';
-      sep.textContent = 'El equipo hoy';
-      cont.appendChild(sep);
-    } else {
-      cont.appendChild(cabecera(hoy, semana, lunes));
-    }
+    if (empotrado) titulo();
+    else cont.appendChild(cabecera(hoy, semana, lunes));
+
+    /* Primero lo que pide acción; debajo, en dos columnas en pantallas
+       anchas, quién trabaja y el resto. */
+    const zona = (clase, padre) => {
+      const z = document.createElement('div');
+      z.className = clase;
+      padre.appendChild(z);
+      return z;
+    };
+    const accion = zona('hoy-accion', cont);
+    const rejilla = zona('hoy-rejilla', cont);
+    const principal = zona('hoy-principal', rejilla);
+    const lateral = zona('hoy-lateral', rejilla);
 
     /* Cada tarjeta por separado. Antes iban sueltas bajo un solo try: si
        una fallaba —una consulta que ese rol no puede hacer, por ejemplo—
        el catch vaciaba el panel ENTERO y no quedaba ni rastro de por qué.
        Así cae solo la que falla y dice qué pasó. */
-    const añadir = async (fn) => {
+    const añadir = async (donde, fn) => {
       try {
         const el = await fn();
-        if (el) cont.appendChild(el);
+        if (el) (typeof donde === 'function' ? donde(el) : donde).appendChild(el);
       } catch (err) {
         const p = panel(null);
-        const s = document.createElement('span');
-        s.className = 'empty-note';
-        s.textContent = 'No se pudo cargar esta parte: ' + err.message;
-        p.appendChild(s);
-        cont.appendChild(p);
+        p.appendChild(vacio('No se pudo cargar esta parte: ' + err.message));
+        (typeof donde === 'function' ? lateral : donde).appendChild(p);
       }
     };
 
-    if (pendientes > 0) cont.appendChild(tarjetaSolicitudes(pendientes));
-    await añadir(() => tarjetaTareas());
-    await añadir(() => tarjetaTurnosHoy(hoy, lunes, semana, equipo));
-    await añadir(() => tarjetaVacaciones(hoy, equipo));
-    await añadir(() => tarjetaProximasVacaciones(hoy, equipo));
-    if (ctx.fichajeActivo) await añadir(() => tarjetaFichaje());
-    if (semana) await añadir(() => tarjetaMinimos(semana));
+    // El fichaje se consulta una vez: alimenta la alerta y el resumen
+    const jornada = ctx.fichajeActivo ? jornadaHoy().catch(() => []) : Promise.resolve([]);
+
+    if (pendientes > 0) accion.appendChild(tarjetaSolicitudes(pendientes));
+    await añadir(accion, async () => tarjetaSinCerrar(await jornada));
+    // Sin fallos no pide nada: la confirmación se va al final
+    if (semana) {
+      await añadir((el) => (el.dataset.ok ? lateral : accion), () => tarjetaMinimos(semana));
+    }
+    const minimosOk = lateral.firstElementChild;
+    await añadir(principal, () => tarjetaTurnosHoy(hoy, lunes, semana, equipo));
+    await añadir(principal, async () => tarjetaFichaje(await jornada));
+    await añadir(lateral, () => tarjetaTareas());
+    await añadir(lateral, () => tarjetaVacaciones(hoy, equipo));
+    await añadir(lateral, () => tarjetaProximasVacaciones(hoy, equipo));
+    if (minimosOk) lateral.appendChild(minimosOk);
   } catch (err) {
     /* Aquí solo se llega si falla la carga común (equipo o semana). Se
        deja escrito en el panel y no solo en un toast, que se va solo y
        deja la pantalla en blanco sin explicación. */
     cont.innerHTML = '';
+    titulo();
     const p = panel(null);
-    const s = document.createElement('span');
-    s.className = 'empty-note';
-    s.textContent = 'No se pudo cargar: ' + err.message;
-    p.appendChild(s);
+    p.appendChild(vacio('No se pudo cargar: ' + err.message + '. Vuelve a abrir la pestaña para reintentarlo.'));
     cont.appendChild(p);
     toast(err.message);
   }
@@ -129,21 +149,37 @@ function cabecera(hoy, semana, lunes) {
   return p;
 }
 
-/* Fichaje de hoy: quién está dentro y, sobre todo, qué jornadas se han
-   quedado sin cerrar de días anteriores.
-   Eso último es lo que de verdad importa: una entrada sin su salida
-   estropea el registro que se entrega a inspección, y hasta ahora solo se
-   veía si el gestor entraba al árbol del registro y se fijaba. */
-async function tarjetaFichaje() {
-  let estado = [];
-  try { estado = await jornadaHoy(); } catch (_) { return null; }
-  if (!estado.length) return null;
-
+/* Fichaje de hoy. jornada_hoy() dice quién está dentro; dentro "desde" un
+   día que no es hoy = jornada que nadie cerró. */
+function repartoFichaje(estado) {
   const hoy = diaDe(new Date());
   const dentro = estado.filter((w) => w.dentro);
-  // Dentro "desde" un día que no es hoy = jornada que nadie cerró
   const colgadas = dentro.filter((w) => w.desde && diaDe(w.desde) !== hoy);
-  const trabajando = dentro.filter((w) => !colgadas.includes(w));
+  return { colgadas, trabajando: dentro.filter((w) => !colgadas.includes(w)) };
+}
+
+/* Lo que de verdad importa: una entrada sin su salida estropea el registro
+   que se entrega a inspección, y hasta ahora solo se veía si el gestor
+   entraba al árbol del registro y se fijaba. */
+function tarjetaSinCerrar(estado) {
+  const { colgadas } = repartoFichaje(estado);
+  if (!colgadas.length) return null;
+  const av = document.createElement('button');
+  av.type = 'button';
+  av.className = 'hoy-alerta hoy-alerta-mal';
+  av.innerHTML = '<span class="hoy-alerta-num">' + colgadas.length + '</span>'
+    + '<span class="hoy-alerta-txt">' + (colgadas.length === 1
+        ? 'jornada sin cerrar de un día anterior'
+        : 'jornadas sin cerrar de días anteriores')
+    + ': ' + esc(colgadas.map((w) => w.name).join(', ')) + '</span>'
+    + '<span class="hoy-alerta-ir">Corregir →</span>';
+  av.addEventListener('click', () => alIrA && alIrA('fichaje'));
+  return av;
+}
+
+function tarjetaFichaje(estado) {
+  if (!estado.length) return null;
+  const { trabajando } = repartoFichaje(estado);
   const segHoy = estado.reduce((s, w) => s + (Number(w.seg_hoy) || 0), 0);
 
   const p = panel('Fichaje de hoy');
@@ -151,7 +187,7 @@ async function tarjetaFichaje() {
   const fila = document.createElement('div');
   fila.className = 'hoy-fich-cifras';
   fila.innerHTML =
-    '<div><b>' + trabajando.length + '</b><span>' + (trabajando.length === 1 ? 'trabajando' : 'trabajando') + '</span></div>'
+    '<div><b>' + trabajando.length + '</b><span>trabajando</span></div>'
     + '<div><b>' + hms(segHoy) + '</b><span>fichadas hoy</span></div>';
   p.appendChild(fila);
 
@@ -161,21 +197,6 @@ async function tarjetaFichaje() {
     n.textContent = trabajando.map((w) => w.name).join(', ');
     p.appendChild(n);
   }
-
-  if (colgadas.length) {
-    const av = document.createElement('button');
-    av.type = 'button';
-    av.className = 'hoy-alerta hoy-alerta-mal';
-    av.innerHTML = '<span class="hoy-alerta-num">' + colgadas.length + '</span>'
-      + '<span>' + (colgadas.length === 1
-          ? 'jornada sin cerrar de un día anterior'
-          : 'jornadas sin cerrar de días anteriores')
-      + ': ' + esc(colgadas.map((w) => w.name).join(', ')) + '</span>'
-      + '<span class="hoy-alerta-ir">Corregir →</span>';
-    av.addEventListener('click', () => alIrA && alIrA('fichaje'));
-    p.appendChild(av);
-  }
-
   return p;
 }
 
@@ -192,7 +213,7 @@ function tarjetaSolicitudes(n) {
   b.type = 'button';
   b.className = 'hoy-alerta';
   b.innerHTML = '<span class="hoy-alerta-num">' + n + '</span>'
-    + '<span>' + (n === 1 ? 'solicitud pendiente' : 'solicitudes pendientes') + '</span>'
+    + '<span class="hoy-alerta-txt">' + (n === 1 ? 'solicitud pendiente' : 'solicitudes pendientes') + '</span>'
     + '<span class="hoy-alerta-ir">Ver →</span>';
   b.addEventListener('click', () => alIrA && alIrA('solicitudes'));
   p.appendChild(b);
@@ -202,7 +223,9 @@ function tarjetaSolicitudes(n) {
 async function tarjetaTurnosHoy(hoy, lunes, semana, equipo) {
   const p = panel('Hoy trabajan');
   if (!semana) {
-    p.appendChild(vacio('No hay cuadrante para esta semana.'));
+    p.appendChild(vacio(ctx.supervision
+      ? 'Todavía no hay cuadrante para esta semana.'
+      : 'No hay cuadrante para esta semana. Créalo en la pestaña Cuadrante.'));
     return p;
   }
   const cfg = semana.config_snapshot || {};
@@ -229,6 +252,12 @@ async function tarjetaTurnosHoy(hoy, lunes, semana, equipo) {
     const h = document.createElement('div');
     h.className = 'hoy-col-nom';
     h.textContent = col.label;
+    if (col.desde && col.hasta) {
+      const hor = document.createElement('span');
+      hor.className = 'hoy-col-hor';
+      hor.textContent = col.desde + ' – ' + col.hasta;
+      h.appendChild(hor);
+    }
     bloque.appendChild(h);
 
     const delDia = filas.filter((a) => a.day_id === col.id);
@@ -349,7 +378,8 @@ async function tarjetaTareas() {
 
       cont.innerHTML = '';
       if (lista.length === 0) {
-        cont.appendChild(vacio('No hay tareas para hoy.'));
+        cont.appendChild(vacio('No hay tareas para hoy. Puedes añadirlas en Tareas.'));
+        cont.appendChild(irATareas());
         return;
       }
       const pend = lista.filter((t) => !hechas.has(t.id)).length;
@@ -380,11 +410,7 @@ async function tarjetaTareas() {
         cont.appendChild(chip);
       }
 
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'btn small';
-      b.textContent = 'Ir a Tareas';
-      b.addEventListener('click', () => alIrA && alIrA('tareas'));
-      cont.appendChild(b);
+      cont.appendChild(irATareas());
     } catch (err) {
       cont.innerHTML = '';
       cont.appendChild(vacio('No se pudieron cargar las tareas.'));
@@ -393,6 +419,14 @@ async function tarjetaTareas() {
 
   await pintar();
   return p;
+}
+
+function irATareas() {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn small';
+  b.textContent = 'Ir a Tareas';
+  b.addEventListener('click', () => alIrA && alIrA('tareas'));
+  return b;
 }
 
 async function tarjetaMinimos(semana) {
@@ -417,18 +451,29 @@ async function tarjetaMinimos(semana) {
     }
   }
   if (fallos.length === 0) {
+    p.dataset.ok = '1';
     p.appendChild(vacio('Todos los puestos cubiertos esta semana. ✓'));
     return p;
   }
+  /* Resumen corto —tres columnas, dos puestos de cada una—: el detalle está
+     en el cuadrante y aquí no debe tapar quién trabaja hoy */
+  const porDia = new Map();
+  for (const f of fallos) {
+    if (!porDia.has(f.dia)) porDia.set(f.dia, []);
+    porDia.get(f.dia).push(f.rol + ' ' + f.n + '/' + f.min);
+  }
   const lista = document.createElement('div');
   lista.className = 'hoy-min-list';
-  for (const f of fallos) {
+  for (const [dia, puestos] of [...porDia].slice(0, 3)) {
     const el = document.createElement('div');
     el.className = 'hoy-min';
-    el.innerHTML = '<span>' + esc(f.dia) + '</span>'
-      + '<span class="hoy-min-rol">' + esc(f.rol) + '</span>'
-      + '<span class="hoy-min-num">' + f.n + '/' + f.min + '</span>';
+    el.innerHTML = '<span class="hoy-min-dia">' + esc(dia) + '</span>'
+      + '<span class="hoy-min-num">' + esc(puestos.slice(0, 2).join(' · '))
+      + (puestos.length > 2 ? ' · y ' + (puestos.length - 2) + ' más' : '') + '</span>';
     lista.appendChild(el);
+  }
+  if (porDia.size > 3) {
+    lista.appendChild(vacio('Y ' + (porDia.size - 3) + (porDia.size === 4 ? ' columna más' : ' columnas más') + ' por cubrir.'));
   }
   p.appendChild(lista);
   /* El encargado no tiene el cuadrante del gestor: se le manda al de

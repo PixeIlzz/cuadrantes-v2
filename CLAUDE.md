@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-12-25 · v102 · migración SQL 60
+**Última actualización:** 2026-12-25 · v103 · migración SQL 60
 
 ---
 
@@ -76,8 +76,8 @@ sql/                Migraciones numeradas. Ver aviso abajo: las 1–32 NO
 `migracion`, `notificaciones`, `semanas`, `solicitudes`, `tareas`
 
 `ui/`: `ajustes`, `ajustes-empleado`, `avisos`, `confirmar`, `consola`, `correccion`,
-`cuadrante`, `empleado`, `equipo`, `exportar`, `fichaje`, `hoy`, `kiosco`, `mi-registro`,
-`migracion`, `notificaciones`, `onboarding`, `privacidad`, `programadas`, `push`,
+`cuadrante`, `empleado`, `equipo`, `exportar`, `fichaje`, `hoy`, `kiosco`, `menu`,
+`mi-registro`, `migracion`, `navegacion`, `notificaciones`, `onboarding`, `privacidad`, `programadas`, `push`,
 `push-bienvenida`, `registro-arbol`, `solicitudes`, `tareas`, `tema`, `toast`, `version`
 
 ### Varios negocios por cuenta (v89-v90)
@@ -183,8 +183,8 @@ le salían **dos pestañas llamadas Hoy**. Se juntan en una:
 - El orden del HTML es el del gestor. Al encargado se le **recoloca la barra
   entera** en el arranque (`ORDEN` en `app.js`): Hoy · Tareas y avisos ·
   Fichaje · Mis turnos · Mi registro · Cuadrantes · Solicitudes · Ajustes.
-  Primero lo del día, después lo personal. `appendChild` mueve el nodo, no
-  lo duplica, así que basta con recorrer la lista en orden.
+  Primero lo del día, después lo personal. Desde la v103 ese orden vive en
+  `ui/navegacion.js`.
 
 **Una tarjeta que falla ya no se lleva el panel entero** (v101). Las tarjetas
 de `abrirHoy()` se añadían sueltas bajo un único `try`: si una fallaba —una
@@ -505,9 +505,9 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v102 (**sin subir**: espera a la 060) |
-| Service worker (`sw.js` → `VERSION`) | v102 |
-| Migración SQL | 60 (hasta la 59 ejecutadas; **la 060, pendiente**) |
+| App (`js/version.js` → `APP_VERSION`) | v103 |
+| Service worker (`sw.js` → `VERSION`) | v103 |
+| Migración SQL | 60 (**todas ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
 El fichaje se abre con `fichaje_activo(negocio) OR soy_probador()` desde la
@@ -515,12 +515,8 @@ migración 44 (el `OR` es la transición; ver pendiente 2).
 
 ### Dónde nos quedamos (2026-12-25)
 
-**Pendiente: ejecutar la 060 y, después, subir la v102.** En ese orden: la app
-nueva pide la columna `weeks.closed_days` y sin ella no carga el cuadrante. Al
-revés no pasa nada, la v101 funciona con la 060 ya puesta.
-
-En producción está la v101. Las migraciones hasta la 059 las ejecutó Fran a mano
-en Supabase.
+La v102 está en producción y la 060, ejecutada. La v103 es el rediseño visual:
+**solo interfaz**, sin SQL, sin cambios en `js/data/` ni en cómo se guarda nada.
 
 Por comprobar:
 
@@ -532,6 +528,35 @@ Por comprobar:
 - **El alta de negocio de punta a punta** con un email de prueba. Es el recorrido
   que hará cada cliente nuevo y nunca se ha ejecutado.
 - Qué hizo el cierre automático (`where origen = 'auto'`).
+
+### Rediseño de la interfaz (v103)
+
+- **Navegación** (`ui/navegacion.js`). Un solo DOM: los `.tab-btn[data-tab]` de
+  siempre. En escritorio van en la cabecera; por debajo de 760px son una barra
+  inferior con los 4 primeros visibles del rol y «Más» para el resto. El orden de
+  cada rol está en ese archivo (sustituye al `ORDEN` de `app.js`).
+- **«Programadas» ya no tiene pestaña**: es «Todas las semanas» dentro de
+  Cuadrante. La clave `programar` sigue viva porque hay avisos que enlazan ahí.
+- **Cerrar sesión** está en «Más» y al final de Ajustes (clase `js-salir`).
+- **Menú «⋯»** (`ui/menu.js`): `abrirMenu()` y `botonMenu()`. Lo secundario o
+  peligroso va ahí, no en botones siempre a la vista.
+- **Publicar es un solo botón** con menú: ahora, regla por defecto, fecha propia,
+  ocultar, automático. Poner fecha con la visibilidad fijada a mano no hacía nada
+  visible; ahora se avisa y se vuelve a automático.
+- **Fichaje distingue** vacaciones, libre y con turno, en vez de «Sin fichar» para
+  todos.
+- **Hoy del encargado**: «El equipo hoy» va justo después de su jornada. Antes
+  empezaba fuera de la pantalla y parecía que no estaba.
+- **Mis turnos** enseña la semana en curso y las siguientes, en orden.
+- Mínimos: letra de 12px, 40px de alto táctil en móvil y contraste AA en los dos
+  temas. Para rellenos con texto blanco, `--accent-fondo` y `--bad-fondo`, no
+  `--accent`.
+
+**Mezcla de versiones al publicar.** GitHub Pages sirve con `max-age=600`, así que
+un navegador podía juntar el HTML nuevo con JS viejo de su caché. Desde la v103 el
+service worker revalida siempre (`cache: 'no-cache'`), y `index.html` lleva un
+guion que refresca la caché una vez al venir de una versión anterior. Se puede
+quitar cuando nadie use ya una anterior a la v103.
 
 ### Turnos cerrados en el cuadrante (v102 · migración 60)
 

@@ -6,6 +6,7 @@ import { initPWA } from './pwa.js';
 import { pintarVersion } from './ui/version.js';
 import { initTema } from './ui/tema.js';
 import { confirmar } from './ui/confirmar.js';
+import { montarNavegacion } from './ui/navegacion.js';
 import { initEquipo, abrirEquipo } from './ui/equipo.js';
 import { initCuadrante, actualizarAvisoPestana, abrirCuadrante } from './ui/cuadrante.js';
 import { initProgramadas, abrirProgramadas } from './ui/programadas.js';
@@ -57,8 +58,10 @@ const PESTANAS = ['hoy', 'cuadrante', 'programar', 'equipo', 'fichaje', 'tareas'
                   'emp-hoy', 'emp-fichaje', 'emp-cuadrante', 'emp-turnos', 'emp-solicitudes', 'emp-ajustes'];
 
 function cambiarPestana(nombre) {
+  // "Programadas" no tiene botón propio: es la otra vista de Cuadrante
+  const marcada = nombre === 'programar' ? 'cuadrante' : nombre;
   document.querySelectorAll('.tab-btn[data-tab]').forEach((b) =>
-    b.classList.toggle('active', b.dataset.tab === nombre));
+    b.classList.toggle('active', b.dataset.tab === marcada));
   for (const t of PESTANAS) $('tab-' + t).hidden = (t !== nombre);
   if (nombre === 'hoy') abrirHoy();
   // El tablón se editaba desde Ajustes; desde la v99 vive aquí (ver index.html)
@@ -85,6 +88,10 @@ function cambiarPestana(nombre) {
 
 document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
   btn.addEventListener('click', () => cambiarPestana(btn.dataset.tab));
+});
+// Selector "Editar semana / Todas las semanas" de Cuadrante
+document.querySelectorAll('.segmentado [data-ir]').forEach((btn) => {
+  btn.addEventListener('click', () => cambiarPestana(btn.dataset.ir));
 });
 
 /* ---------- Vistas ---------- */
@@ -115,7 +122,7 @@ function aplicarVisibilidadSolicitudes() {
 
   // Si estaba dentro y se desactivan, vuelve a Hoy
   if (!activas) {
-    const actual = document.querySelector('.tab-btn.active');
+    const actual = document.querySelector('.tab-btn.active[data-tab]');
     if (actual && /solicitudes/.test(actual.dataset.tab || '')) cambiarPestana('emp-hoy');
   }
   return activas;
@@ -193,6 +200,8 @@ function mostrarApp(session, role, biz) {
     e.hidden = !ctx.fichajeActivo || ocultarPorRol;
   });
 
+  // Orden de la barra según el cargo; va después de ocultar lo que no toca
+  montarNavegacion(role, { fichajeActivo: ctx.fichajeActivo });
 
   if (esGestor) {
     initEquipo();
@@ -288,19 +297,6 @@ function mostrarApp(session, role, biz) {
       initTareas();
       initAvisos();
       refrescarContadorTareas();
-
-      /* El orden del HTML es el del gestor. Al encargado se le recoloca
-         la barra entera: primero lo del día (su Hoy, tareas y el fichaje
-         del equipo) y después lo suyo personal. */
-      const barra = document.querySelector('nav.tabs');
-      const ORDEN = ['emp-hoy', 'tareas', 'fichaje', 'emp-turnos',
-                     'emp-fichaje', 'emp-cuadrante', 'emp-solicitudes', 'emp-ajustes'];
-      if (barra) {
-        for (const t of ORDEN) {
-          const b = barra.querySelector('.tab-btn[data-tab="' + t + '"]');
-          if (b) barra.appendChild(b);      // appendChild mueve, no duplica
-        }
-      }
     }
     cambiarPestana('emp-hoy');
   }
@@ -475,11 +471,11 @@ function mostrarConsola(session, mem) {
 /* Franja fija mientras se está dentro de la empresa de un cliente. Que no
    se pueda olvidar en qué cuenta estás es media seguridad del asunto. */
 function controlesAdmin(nombre, businessId, enSoporte) {
-  // Van junto a "Cerrar sesión", no en una franja al pie: ahí es donde se
-  // busca cómo salir de una cuenta, y una barra fija abajo la tapaba la
+  // Van en la cabecera junto a la campana, siempre a la vista (también en el
+  // móvil), y no en una franja al pie: una barra fija abajo la tapaba la
   // barra de actualización de la PWA, que tiene más z-index.
-  const salir = $('btn-salir');
-  const destino = (salir && salir.parentNode) || document.querySelector('#vista-app header');
+  const campana = $('btn-campana');
+  const destino = document.querySelector('#vista-app>header');
   if (!destino) return;
 
   const caja = document.createElement('div');
@@ -500,8 +496,7 @@ function controlesAdmin(nombre, businessId, enSoporte) {
   if (!enSoporte) {
     // Fuera de soporte basta con la salida: no hay nada que cerrar
     caja.appendChild(volver);
-    if (salir && salir.parentNode) destino.insertBefore(caja, salir);
-    else destino.appendChild(caja);
+    destino.insertBefore(caja, campana);
     return;
   }
 
@@ -526,8 +521,7 @@ function controlesAdmin(nombre, businessId, enSoporte) {
   });
 
   caja.append(et, cerrar, volver);
-  if (salir && salir.parentNode) destino.insertBefore(caja, salir);
-  else destino.appendChild(caja);
+  destino.insertBefore(caja, campana);
 }
 
 /* Dar de alta otro negocio con la misma cuenta. Reutiliza la pantalla del
@@ -817,7 +811,10 @@ if (btnEmpKiosko) btnEmpKiosko.addEventListener('click', () => {
   mostrarEmparejamiento();
 });
 
-$('btn-salir').addEventListener('click', async () => {
+/* "Cerrar sesión" está en la hoja "Más" (móvil) y al final de los dos
+   Ajustes. La de "Más" se crea después, de ahí la delegación. */
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest('.js-salir')) return;
   const ok = await confirmar('¿Seguro que quieres cerrar la sesión?', {
     textoOk: 'Cerrar sesión', peligro: true,
   });

@@ -67,7 +67,10 @@ export async function abrirEmpCuadrante() {
     await cargarBase();
     if (semanas.length === 0) {
       $('emp-week-label').textContent = '';
-      cont.innerHTML = '<span class="empty-note">Todavía no hay ningún cuadrante publicado.</span>';
+      $('emp-prev').disabled = true;
+      $('emp-next').disabled = true;
+      cont.innerHTML = '<span class="empty-note">Todavía no hay ningún cuadrante publicado. '
+        + 'Cuando tu responsable publique uno, aparecerá aquí.</span>';
       return;
     }
     await pintarSemana();
@@ -77,9 +80,44 @@ export async function abrirEmpCuadrante() {
   }
 }
 
+/* Columnas del día `iso` dentro de una semana: la de día y, si existe, la de
+   noche. Vacío si la fecha no cae en la semana. */
+function columnasDe(sem, iso) {
+  if (sem.start_date > iso || sumarDias(sem.start_date, 6) < iso) return [];
+  const DAYS = (sem.config_snapshot || {}).days || [];
+  const n = Math.round((new Date(iso) - new Date(sem.start_date)) / 86400000);
+  const base = DAYS.filter((d) => !d.night)[n];
+  if (!base) return [];
+  return DAYS.filter((d) => d.id === base.id || d.id === base.id + 'N');
+}
+
+/* Resaltar a una persona solo cambia clases: no repinta, así que la rejilla
+   no se mueve ni parpadea. */
+function aplicarResaltado() {
+  for (const chip of $('emp-grid').querySelectorAll('.chip-selec')) {
+    const id = chip.dataset.wid;
+    chip.classList.toggle('hl', !!resaltado && id === resaltado);
+    chip.classList.toggle('atenuado', !!resaltado && id !== resaltado && id !== ALL_ID);
+    if (id !== ALL_ID) chip.setAttribute('aria-pressed', String(resaltado === id));
+  }
+}
+
+/* Deja a la vista la columna de hoy; si la semana no la tiene, el principio. */
+function irAHoy() {
+  const cont = $('emp-grid');
+  const caja = cont.parentElement;
+  const col = cont.querySelector('.day-col.es-hoy');
+  caja.scrollLeft = col
+    ? caja.scrollLeft + col.getBoundingClientRect().left - caja.getBoundingClientRect().left
+    : 0;
+}
+
+let pintado = 0;   // descarta respuestas de una semana que ya se ha dejado atrás
+
 async function pintarSemana() {
   const s = semanas[idx];
   const cont = $('emp-grid');
+  const vez = ++pintado;
   $('emp-week-label').textContent = etiquetaSemana(s.start_date);
   $('emp-prev').disabled = (idx >= semanas.length - 1);
   $('emp-next').disabled = (idx <= 0);
@@ -90,8 +128,10 @@ async function pintarSemana() {
   const ROLES = cfg.roles || [];
   const notas = s.notes || {};
   const cerrados = s.closed_days || [];
+  const deHoy = columnasDe(s, isoDe(new Date())).map((d) => d.id);
 
   const filas = await asignacionesDe(s.id);
+  if (vez !== pintado) return;
   const cells = {};
   for (const a of filas) {
     const k = a.day_id + '|' + a.position_id;
@@ -101,9 +141,13 @@ async function pintarSemana() {
   const dayHasAll = (d) => ROLES.some((r) => (cells[d + '|' + r.id] || []).includes(ALL_ID));
 
   cont.innerHTML = '';
+  if (DAYS.length === 0) {
+    cont.innerHTML = '<span class="empty-note">Este cuadrante no tiene columnas. Avisa a tu responsable.</span>';
+    return;
+  }
   for (const d of DAYS) {
     const col = document.createElement('div');
-    col.className = 'day-col' + (d.night ? ' night' : '');
+    col.className = 'day-col' + (d.night ? ' night' : '') + (deHoy.includes(d.id) ? ' es-hoy' : '');
     const nm = document.createElement('div');
     nm.className = 'day-name';
     nm.textContent = d.label;
@@ -146,14 +190,13 @@ async function pintarSemana() {
           chip.type = 'button';
           chip.className = 'chip chip-selec'
             + (id === ALL_ID ? ' all-chip' : '')
-            + (ctx.workerId === id ? ' yo' : '')
-            + (resaltado && id === resaltado ? ' hl' : '')
-            + (resaltado && id !== resaltado && id !== ALL_ID ? ' atenuado' : '');
+            + (ctx.workerId === id ? ' yo' : '');
+          chip.dataset.wid = id;
           chip.textContent = id === ALL_ID ? 'TODOS' : nombre(id);
           if (id !== ALL_ID) {
             chip.addEventListener('click', () => {
               resaltado = (resaltado === id) ? null : id;
-              pintarSemana();
+              aplicarResaltado();
             });
           }
           zone.appendChild(chip);
@@ -171,11 +214,15 @@ async function pintarSemana() {
     }
     cont.appendChild(col);
   }
+  aplicarResaltado();
+  irAHoy();
 }
 
 /* =====================================================================
    Pantalla "Hoy" del empleado
    ===================================================================== */
+
+const SIN_FICHA = 'Tu cuenta todavía no está enlazada a una ficha de trabajador. Habla con tu responsable.';
 
 export async function abrirEmpHoy() {
   const cont = $('emp-hoy');
@@ -184,110 +231,122 @@ export async function abrirEmpHoy() {
     cargado = false;
     await cargarBase();
     const hoy = isoDe(new Date());
-    cont.innerHTML = '';
 
+    /* Las asignaciones se piden una sola vez y sirven a la tarjeta de hoy
+       (próximo turno) y a la lista de abajo. Si fallan, lo de hoy se pinta
+       igual y la lista dice qué pasó. */
+    let fallo = null;
+    const [vacs, filas] = await Promise.all([
+      misVacaciones(),
+      misAsignaciones().catch((err) => { fallo = err; return null; }),
+    ]);
+    const porFecha = filas ? turnosPorFecha(filas, hoy) : null;
+    const vacHoy = vacs.find((v) => v.start_date <= hoy && v.end_date >= hoy);
+    const jornada = await tarjetaHoyTurnos(hoy, vacHoy, porFecha, vacs);
+
+    cont.innerHTML = '';
     // Cabecera con la fecha
     const cab = document.createElement('div');
-    cab.className = 'panel panel-hoy-cab';
-    const f = new Date(hoy + 'T12:00:00');
-    cab.innerHTML = '<div class="hoy-fecha"></div><div class="hoy-sub"></div>';
-    cab.querySelector('.hoy-fecha').textContent = f.toLocaleDateString('es-ES',
-      { weekday: 'long', day: 'numeric', month: 'long' });
+    cab.className = 'eh-cab';
+    cab.innerHTML = '<div class="hoy-fecha"></div><div class="eh-saludo"></div>';
+    cab.querySelector('.hoy-fecha').textContent = new Date(hoy + 'T12:00:00')
+      .toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
     const yo = equipo.find((w) => w.id === ctx.workerId);
-    cab.querySelector('.hoy-sub').textContent = yo ? 'Hola, ' + yo.name : '';
-    cont.appendChild(cab);
+    cab.querySelector('.eh-saludo').textContent = yo ? 'Hola, ' + yo.name : '';
+    cont.append(cab, jornada);
 
-    // ¿Vacaciones hoy?
-    const vacs = await misVacaciones();
-    const vacHoy = vacs.find((v) => v.start_date <= hoy && v.end_date >= hoy);
-    if (vacHoy) {
-      const p = document.createElement('div');
-      p.className = 'panel panel-vac-hoy';
-      p.innerHTML = '<div class="vac-hoy-tit">🏖 Estás de vacaciones</div>'
-        + '<div class="vac-hoy-sub"></div>';
-      p.querySelector('.vac-hoy-sub').textContent =
-        'Hasta el ' + fmtCorto(vacHoy.end_date)
-        + (vacHoy.note ? ' · ' + vacHoy.note : '');
-      cont.appendChild(p);
-    }
-
-    // Mis turnos de hoy + notas del día (si está de vacaciones, no se muestran turnos)
-    cont.appendChild(await tarjetaHoyTurnos(hoy, !!vacHoy));
-    pintarProximos();
+    pintarProximos(porFecha, vacs, fallo);
   } catch (err) {
     cont.innerHTML = '';
+    cont.appendChild(nota('No se pudo cargar tu jornada: ' + err.message));
+    $('emp-proximos').innerHTML = '';
     toast(err.message);
   }
 }
 
-async function tarjetaHoyTurnos(hoy, enVacaciones) {
-  const p = document.createElement('div');
-  p.className = 'panel';
-  const h = document.createElement('h2');
-  h.textContent = 'Mi jornada de hoy';
-  p.appendChild(h);
-
-  // De vacaciones: no se muestran turnos, aunque haya un TODOS ese día
-  if (enVacaciones) {
-    p.appendChild(nota('Hoy estás de vacaciones. No tienes jornada.'));
-    return p;
-  }
+/* Mi jornada de hoy: tarjeta destacada si hay turno; si no, por qué no lo hay
+   y cuándo es el siguiente. Debajo, las notas del día. */
+async function tarjetaHoyTurnos(hoy, vacHoy, porFecha, vacs) {
+  const caja = document.createElement('div');
+  caja.className = 'eh-jornada';
 
   // Buscar la semana visible que contiene hoy
   const sem = semanas.find((s) => s.start_date <= hoy && sumarDias(s.start_date, 6) >= hoy);
-  if (!sem) {
-    p.appendChild(nota('El cuadrante de esta semana todavía no está publicado.'));
-    return p;
-  }
-  const cfg = sem.config_snapshot || {};
-  const DAYS = cfg.days || [];
-  const ROLES = cfg.roles || [];
-  const base = DAYS.filter((d) => !d.night);
-  const idx = Math.round((new Date(hoy) - new Date(sem.start_date)) / 86400000);
-  const hoyBase = base[idx];
-  if (!hoyBase) {
-    p.appendChild(nota('Hoy no es un día del cuadrante.'));
-    return p;
-  }
-  const columnas = DAYS.filter((d) => d.id === hoyBase.id || d.id === hoyBase.id + 'N');
-  const filas = await asignacionesDe(sem.id);
-
-  let tengo = false;
-  for (const col of columnas) {
-    const mios = filas.filter((a) => a.day_id === col.id
-      && (a.is_all || a.worker_id === ctx.workerId));
-    if (mios.length === 0) continue;
-    tengo = true;
-    for (const a of mios) {
-      const r = ROLES.find((x) => x.id === a.position_id);
-      const el = document.createElement('div');
-      el.className = 'turno-row' + (a.is_all ? ' todos' : '');
-      el.innerHTML = '<span class="turno-dia">' + esc(col.label) + '</span>'
-        + ((col.desde && col.hasta)
-            ? '<span class="turno-hor">' + esc(col.desde + ' – ' + col.hasta) + '</span>' : '')
-        + '<span class="turno-puesto">'
-        + (a.is_all ? 'TODOS' : esc(r ? r.label : '')) + '</span>';
-      p.appendChild(el);
-    }
-  }
-  const cerrados = sem.closed_days || [];
+  const columnas = sem ? columnasDe(sem, hoy) : [];
+  const cerrados = (sem && sem.closed_days) || [];
   const cerradas = columnas.filter((c) => cerrados.includes(c.id));
-  const todoCerrado = cerradas.length === columnas.length;
-  if (!tengo) {
-    p.appendChild(nota(todoCerrado ? 'Hoy está cerrado.' : 'Hoy no tienes turno asignado.'));
-  }
-  // Cerrado solo en parte (la noche, por ejemplo): se dice cuál, en su propia línea
-  if (!todoCerrado) {
-    for (const c of cerradas) {
-      const linea = document.createElement('div');
-      linea.appendChild(nota(c.label + ': cerrado.'));
-      p.appendChild(linea);
+  const todoCerrado = columnas.length > 0 && cerradas.length === columnas.length;
+
+  // De vacaciones: no se muestran turnos, aunque haya un TODOS ese día
+  const mios = [];
+  if (!vacHoy && columnas.length) {
+    const ROLES = (sem.config_snapshot || {}).roles || [];
+    const filas = await asignacionesDe(sem.id);
+    for (const col of columnas) {
+      for (const a of filas) {
+        if (a.day_id !== col.id || !(a.is_all || a.worker_id === ctx.workerId)) continue;
+        const r = ROLES.find((x) => x.id === a.position_id);
+        mios.push({
+          col: col.label,
+          horario: horarioDe(col),
+          puesto: a.is_all ? 'TODOS' : (r ? r.label : ''),
+        });
+      }
     }
+  }
+
+  const card = document.createElement('div');
+  caja.appendChild(card);
+  const linea = (clase, texto) => {
+    const el = document.createElement('div');
+    el.className = clase;
+    el.textContent = texto;
+    card.appendChild(el);
+    return el;
+  };
+
+  if (mios.length) {
+    card.className = 'eh-turno';
+    linea('eh-et', 'Hoy trabajas');
+    for (const t of mios) {
+      const b = linea('eh-bloque' + (t.horario ? '' : ' sin-hora'), '');
+      for (const [clase, texto] of [['eh-hora', t.horario], ['eh-det', unir(t.col, t.puesto)]]) {
+        if (!texto) continue;
+        const el = document.createElement('div');
+        el.className = clase;
+        el.textContent = texto;
+        b.appendChild(el);
+      }
+    }
+  } else {
+    card.className = 'eh-libre' + (vacHoy ? ' vac' : '');
+    if (vacHoy) {
+      linea('eh-tit', '🏖 Estás de vacaciones');
+      linea('eh-sub', 'Hasta el ' + fmtCorto(vacHoy.end_date)
+        + (vacHoy.note ? ' · ' + vacHoy.note : ''));
+    } else if (!sem) {
+      linea('eh-tit', 'El cuadrante de esta semana todavía no está publicado.');
+      linea('eh-sub', 'Cuando tu responsable lo publique, tus turnos saldrán aquí.');
+    } else if (!columnas.length) {
+      linea('eh-tit', 'Hoy no es un día del cuadrante.');
+    } else if (todoCerrado) {
+      linea('eh-tit', 'Hoy está cerrado.');
+    } else {
+      linea('eh-tit', 'Hoy no trabajas');
+      if (!ctx.workerId) linea('eh-sub', SIN_FICHA);
+    }
+    if (porFecha && ctx.workerId) pintarSiguiente(card, hoy, porFecha, vacs);
+  }
+
+  // Cerrado solo en parte (la noche, por ejemplo): se dice cuál, en su propia línea
+  if (!vacHoy && !todoCerrado) {
+    for (const c of cerradas) linea('eh-cerrado', c.label + ': cerrado.');
   }
 
   // Notas del día que escribió el gestor
-  const notas = sem.notes || {};
-  const textos = columnas.map((c) => notas[c.id]).filter((t) => t && String(t).trim());
+  const notas = (sem && sem.notes) || {};
+  const textos = vacHoy ? []
+    : columnas.map((c) => notas[c.id]).filter((t) => t && String(t).trim());
   if (textos.length) {
     const nt = document.createElement('div');
     nt.className = 'emp-notas';
@@ -301,9 +360,36 @@ async function tarjetaHoyTurnos(hoy, enVacaciones) {
       el.textContent = t;
       nt.appendChild(el);
     }
-    p.appendChild(nt);
+    caja.appendChild(nt);
   }
-  return p;
+  return caja;
+}
+
+/* "Tu próximo turno: …" — el primer día posterior a hoy sin vacaciones. */
+function pintarSiguiente(card, hoy, porFecha, vacs) {
+  const iso = Object.keys(porFecha).sort()
+    .find((f) => f > hoy && !vacs.some((v) => v.start_date <= f && v.end_date >= f));
+  const el = document.createElement('div');
+  el.className = 'eh-prox';
+  card.appendChild(el);
+  if (!iso) {
+    el.textContent = 'No tienes más turnos en los cuadrantes publicados.';
+    return;
+  }
+  const d = new Date(iso + 'T12:00:00');
+  const dia = d.toLocaleDateString('es-ES', { weekday: 'long' }) + ' ' + d.getDate()
+    + (iso.slice(0, 7) === hoy.slice(0, 7) ? ''
+      : ' de ' + d.toLocaleDateString('es-ES', { month: 'long' }));
+  const et = document.createElement('span');
+  et.className = 'eh-prox-et';
+  et.textContent = 'Tu próximo turno: ';
+  el.appendChild(et);
+  const cuando = (iso === sumarDias(hoy, 1) ? 'mañana, ' : '') + dia;
+  porFecha[iso].forEach((t, i) => {
+    const s = document.createElement('b');
+    s.textContent = unir(i === 0 ? cuando : '', t.horario || t.col, t.puesto);
+    el.appendChild(s);
+  });
 }
 
 function nota(txt) {
@@ -313,93 +399,109 @@ function nota(txt) {
   return s;
 }
 
+const unir = (...partes) => partes.filter(Boolean).join(' · ');
+const horarioDe = (col) => (col.desde && col.hasta) ? col.desde + ' – ' + col.hasta : '';
+
+/* Mis asignaciones de hoy en adelante, por fecha real y en orden de columna.
+   Las columnas cerradas no cuentan: la consulta de asignaciones no trae los
+   cerrados, así que salen de las semanas ya cargadas. */
+function turnosPorFecha(filas, hoy) {
+  const porFecha = {};
+  for (const a of filas) {
+    const sem = a.weeks;
+    if (!sem) continue;
+    const visible = semanas.find((s) => s.start_date === sem.start_date);
+    if (visible && (visible.closed_days || []).includes(a.day_id)) continue;
+    const cfg = sem.config_snapshot || {};
+    const DAYS = cfg.days || [];
+    const ROLES = cfg.roles || [];
+    const base = DAYS.filter((d) => !d.night);
+    const n = base.findIndex((b) => b.id === a.day_id.replace(/N$/, ''));
+    if (n < 0) continue;
+    const iso = sumarDias(sem.start_date, n);
+    if (iso < hoy) continue;                      // solo de hoy en adelante
+    const orden = DAYS.findIndex((d) => d.id === a.day_id);
+    const dia = DAYS[orden];
+    const rol = ROLES.find((r) => r.id === a.position_id);
+    (porFecha[iso] ||= []).push({
+      orden,
+      col: dia ? dia.label : '',
+      horario: dia ? horarioDe(dia) : '',
+      puesto: a.is_all ? 'TODOS' : (rol ? rol.label : ''),
+      todos: a.is_all,
+    });
+  }
+  for (const lista of Object.values(porFecha)) lista.sort((a, b) => a.orden - b.orden);
+  return porFecha;
+}
+
+/* Un día con sus turnos, cada uno en su línea. Lo usan "Próximos turnos" y
+   "Mis turnos". */
+function filaDia(iso, turnos, hoy, enVacaciones = false) {
+  const d = new Date(iso + 'T12:00:00');
+  const fila = document.createElement('div');
+  fila.className = 'prox-fila' + (iso === hoy ? ' prox-hoy' : '');
+
+  const caja = document.createElement('div');
+  caja.className = 'prox-fecha';
+  caja.innerHTML = '<span class="prox-num"></span><span class="prox-dow"></span>';
+  caja.querySelector('.prox-num').textContent = d.getDate();
+  caja.querySelector('.prox-dow').textContent =
+    d.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '');
+
+  const info = document.createElement('div');
+  info.className = 'prox-info';
+  if (iso === hoy) {
+    const h = document.createElement('span');
+    h.className = 'prox-etiqueta';
+    h.textContent = 'HOY';
+    info.appendChild(h);
+  }
+  if (enVacaciones) {
+    // De vacaciones: no se muestran los turnos de ese día, solo el aviso
+    const v = document.createElement('div');
+    v.className = 'prox-aviso';
+    v.textContent = '🏖 Estás de vacaciones ese día';
+    info.appendChild(v);
+  } else {
+    for (const t of turnos) {
+      const l = document.createElement('div');
+      l.className = 'prox-linea' + (t.todos ? ' todos' : '');
+      l.innerHTML = '<span class="prox-col"></span><span class="prox-puesto"></span>'
+        + '<span class="prox-hor"></span>';
+      l.querySelector('.prox-col').textContent = t.col;
+      l.querySelector('.prox-puesto').textContent = t.puesto;
+      l.querySelector('.prox-hor').textContent = t.horario;
+      info.appendChild(l);
+    }
+  }
+
+  fila.append(caja, info);
+  return fila;
+}
+
 /* ---------- Próximos turnos (pantalla Hoy) ---------- */
-export async function pintarProximos() {
+function pintarProximos(porFecha, vacs, fallo) {
   const cont = $('emp-proximos');
-  if (!cont) return;
-  cont.innerHTML = '<span class="empty-note">Cargando…</span>';
-  try {
-    const hoy = isoDe(new Date());
-    const filas = await misAsignaciones();
-    const vacs = await misVacaciones();
-
-    // Traducir cada asignación a su fecha real
-    const porFecha = {};
-    for (const a of filas) {
-      const sem = a.weeks;
-      if (!sem) continue;
-      const cfg = sem.config_snapshot || {};
-      const DAYS = cfg.days || [];
-      const ROLES = cfg.roles || [];
-      const base = DAYS.filter((d) => !d.night);
-      const idx = base.findIndex((b) => b.id === a.day_id.replace(/N$/, ''));
-      if (idx < 0) continue;
-      const iso = sumarDias(sem.start_date, idx);
-      if (iso < hoy) continue;                      // solo de hoy en adelante
-      const dia = DAYS.find((d) => d.id === a.day_id);
-      const rol = ROLES.find((r) => r.id === a.position_id);
-      (porFecha[iso] ||= []).push({
-        col: dia ? dia.label : '',
-        horario: (dia && dia.desde && dia.hasta) ? (dia.desde + ' – ' + dia.hasta) : '',
-        puesto: a.is_all ? 'TODOS' : (rol ? rol.label : ''),
-        todos: a.is_all,
-      });
-    }
-
-    const fechas = Object.keys(porFecha).sort().slice(0, 7);
-    cont.innerHTML = '';
-    if (fechas.length === 0) {
-      cont.innerHTML = '<span class="empty-note">No tienes turnos próximos en los cuadrantes publicados.</span>';
-      return;
-    }
-
-    for (const iso of fechas) {
-      const d = new Date(iso + 'T12:00:00');
-      const enVac = vacs.some((v) => v.start_date <= iso && v.end_date >= iso);
-
-      const fila = document.createElement('div');
-      fila.className = 'prox-fila' + (iso === hoy ? ' prox-hoy' : '');
-
-      const caja = document.createElement('div');
-      caja.className = 'prox-fecha';
-      caja.innerHTML = '<span class="prox-num"></span><span class="prox-dow"></span>';
-      caja.querySelector('.prox-num').textContent = d.getDate();
-      caja.querySelector('.prox-dow').textContent =
-        d.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '');
-
-      const info = document.createElement('div');
-      info.className = 'prox-info';
-      if (enVac) {
-        // De vacaciones: no se muestran los turnos de ese día, solo el aviso
-        const v = document.createElement('div');
-        v.className = 'prox-aviso';
-        v.textContent = '🏖 Estás de vacaciones ese día';
-        info.appendChild(v);
-      } else {
-        for (const t of porFecha[iso]) {
-          const l = document.createElement('div');
-          l.className = 'prox-linea' + (t.todos ? ' todos' : '');
-          l.innerHTML = '<span class="prox-col"></span><span class="prox-hor"></span>'
-            + '<span class="prox-puesto"></span>';
-          l.querySelector('.prox-col').textContent = t.col;
-          l.querySelector('.prox-hor').textContent = t.horario || '';
-          l.querySelector('.prox-puesto').textContent = t.puesto;
-          info.appendChild(l);
-        }
-      }
-      if (iso === hoy) {
-        const h = document.createElement('span');
-        h.className = 'prox-etiqueta';
-        h.textContent = 'HOY';
-        info.appendChild(h);
-      }
-
-      fila.append(caja, info);
-      cont.appendChild(fila);
-    }
-  } catch (err) {
-    cont.innerHTML = '';
-    toast(err.message);
+  cont.innerHTML = '';
+  if (!porFecha) {
+    cont.appendChild(nota('No se pudo cargar esta parte: ' + (fallo ? fallo.message : '')));
+    return;
+  }
+  if (!ctx.workerId) {
+    cont.appendChild(nota(SIN_FICHA));
+    return;
+  }
+  const hoy = isoDe(new Date());
+  const fechas = Object.keys(porFecha).sort().slice(0, 7);
+  if (fechas.length === 0) {
+    cont.appendChild(nota('No tienes turnos próximos en los cuadrantes publicados. '
+      + 'Saldrán aquí cuando tu responsable publique el siguiente.'));
+    return;
+  }
+  for (const iso of fechas) {
+    const enVac = vacs.some((v) => v.start_date <= iso && v.end_date >= iso);
+    cont.appendChild(filaDia(iso, porFecha[iso], hoy, enVac));
   }
 }
 
@@ -622,7 +724,8 @@ export async function abrirMisTurnos() {
     cargado = false;
     await cargarBase();
     if (!ctx.workerId) {
-      cont.innerHTML = '<span class="empty-note">Tu cuenta todavía no está enlazada a una ficha de trabajador. Habla con tu responsable.</span>';
+      cont.innerHTML = '';
+      cont.appendChild(nota(SIN_FICHA));
       return;
     }
     cont.innerHTML = '';
@@ -633,7 +736,8 @@ export async function abrirMisTurnos() {
     if (semanas.length === 0) {
       const aviso = document.createElement('div');
       aviso.className = 'panel';
-      aviso.innerHTML = '<span class="empty-note">Todavía no hay ningún cuadrante publicado.</span>';
+      aviso.appendChild(nota('Todavía no hay ningún cuadrante publicado. '
+        + 'Cuando tu responsable publique uno, tus turnos saldrán aquí.'));
       cont.appendChild(aviso);
       return;
     }
@@ -641,65 +745,62 @@ export async function abrirMisTurnos() {
     // Vacaciones: un turno "TODOS" no aplica si ese día estás de vacaciones
     let misVacs = [];
     try { misVacs = await misVacaciones(); } catch (_) {}
-    const deVacaciones = (iso) => !!iso
-      && misVacs.some((v) => v.start_date <= iso && v.end_date >= iso);
+    const deVacaciones = (iso) => misVacs.some((v) => v.start_date <= iso && v.end_date >= iso);
+    const hoy = isoDe(new Date());
 
-    // Semana publicada más reciente y las siguientes que ya estén visibles
-    for (const s of semanas.slice(0, 4)) {
+    /* La semana en curso y las siguientes que ya estén visibles, en orden:
+       así hoy sale arriba. Si todas han terminado, las más recientes. */
+    const vigentes = semanas.filter((s) => sumarDias(s.start_date, 6) >= hoy).reverse();
+    for (const s of (vigentes.length ? vigentes : semanas).slice(0, 4)) {
       const cfg = s.config_snapshot || {};
       const DAYS = cfg.days || [];
       const ROLES = cfg.roles || [];
+      const base = DAYS.filter((x) => !x.night);
       const filas = await asignacionesDe(s.id);
 
-      const mios = [];
+      const porFecha = {};
+      let total = 0;
       for (const a of filas) {
         const esMio = a.is_all || a.worker_id === ctx.workerId;
         if (!esMio) continue;
-        const d = DAYS.find((x) => x.id === a.day_id);
+        const orden = DAYS.findIndex((x) => x.id === a.day_id);
+        const n = base.findIndex((x) => x.id === a.day_id.replace(/N$/, ''));
+        if (orden < 0 || n < 0) continue;
+        const fecha = sumarDias(s.start_date, n);
+        if (deVacaciones(fecha)) continue;   // ese día no trabaja
         const r = ROLES.find((x) => x.id === a.position_id);
-        if (!d) continue;
-        const iBase = DAYS.filter((x) => !x.night).findIndex((x) => x.id === a.day_id.replace(/N$/, ''));
-        const fechaDia = iBase >= 0 ? sumarDias(s.start_date, iBase) : null;
-        if (deVacaciones(fechaDia)) continue;   // ese día no trabaja
-        mios.push({
-          orden: DAYS.findIndex((x) => x.id === a.day_id),
-          fecha: fechaDia,
-          dia: d.label,
-          horario: (d.desde && d.hasta) ? (d.desde + ' – ' + d.hasta) : '',
+        (porFecha[fecha] ||= []).push({
+          orden,
+          col: DAYS[orden].label,
+          horario: horarioDe(DAYS[orden]),
           puesto: a.is_all ? 'TODOS' : (r ? r.label : ''),
           todos: a.is_all,
         });
+        total++;
       }
-      mios.sort((a, b) => a.orden - b.orden);
 
       const bloque = document.createElement('div');
       bloque.className = 'panel';
       const h = document.createElement('h2');
       h.textContent = etiquetaSemana(s.start_date);
+      if (s.start_date <= hoy && sumarDias(s.start_date, 6) >= hoy) {
+        const et = document.createElement('span');
+        et.className = 'semana-actual';
+        et.textContent = 'Esta semana';
+        h.appendChild(et);
+      }
       bloque.appendChild(h);
 
-      if (mios.length === 0) {
-        const p = document.createElement('span');
-        p.className = 'empty-note';
-        p.textContent = 'No tienes turnos esta semana.';
-        bloque.appendChild(p);
+      if (total === 0) {
+        bloque.appendChild(nota('No tienes turnos esta semana.'));
       } else {
-        const ul = document.createElement('div');
-        ul.className = 'turno-list';
-        for (const m of mios) {
-          const li = document.createElement('div');
-          li.className = 'turno-row' + (m.todos ? ' todos' : '');
-          li.innerHTML =
-            '<span class="turno-dia">' + esc(m.dia) + '</span>' +
-            (m.fecha ? '<span class="turno-fecha">' + fmtCorto(m.fecha) + '</span>' : '') +
-            (m.horario ? '<span class="turno-hor">' + esc(m.horario) + '</span>' : '') +
-            '<span class="turno-puesto">' + esc(m.puesto) + '</span>';
-          ul.appendChild(li);
+        for (const fecha of Object.keys(porFecha).sort()) {
+          porFecha[fecha].sort((a, b) => a.orden - b.orden);
+          bloque.appendChild(filaDia(fecha, porFecha[fecha], hoy));
         }
-        bloque.appendChild(ul);
         const tot = document.createElement('div');
         tot.className = 'turno-total';
-        tot.textContent = mios.length + (mios.length === 1 ? ' turno' : ' turnos');
+        tot.textContent = total + (total === 1 ? ' turno' : ' turnos');
         bloque.appendChild(tot);
       }
       cont.appendChild(bloque);

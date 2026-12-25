@@ -1,4 +1,4 @@
-// Pestaña Equipo: interfaz calcada a la v1, datos contra Supabase.
+// Pestaña Equipo: una ficha plegable por trabajador, datos contra Supabase.
 import { toast } from './toast.js';
 import {
   listarEquipo, crearTrabajador, actualizarTrabajador, borrarTrabajador,
@@ -6,6 +6,7 @@ import {
   darDeBajaTrabajador, reactivarTrabajador, resumenRegistro, turnosFuturos,
   cambiarCargo,
 } from '../data/equipo.js';
+import { diaDe } from '../data/fichaje.js';
 import { generarCodigo, codigoVivo } from '../data/invitaciones.js';
 import { confirmar, pedirDatos } from './confirmar.js';
 import { ctx } from '../auth.js';
@@ -62,6 +63,12 @@ let equipo = [];      // caché en memoria de la última carga (solo de alta)
 let bajas = [];       // dados de baja: su registro de jornada se conserva
 let cargado = false;
 let bajasAbierto = false;
+let abiertaId = null; // ficha desplegada (solo una), se recuerda entre repintados
+
+/* Cada ficha se construye una vez por objeto de trabajador y se reutiliza al
+   repintar: así un alta o una baja no cierra el panel de vacaciones o de
+   acceso que hubiera abierto en otra, ni borra unas fechas a medio poner. */
+const fichas = new WeakMap();
 
 const $ = (id) => document.getElementById(id);
 
@@ -69,6 +76,7 @@ export function initEquipo() {
   $('btn-add').addEventListener('click', alta);
   $('new-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') alta(); });
   $('new-hours').addEventListener('keydown', (e) => { if (e.key === 'Enter') alta(); });
+  $('eq-filtro').addEventListener('input', filtrar);
 }
 
 /* Se llama cada vez que se abre la pestaña: recarga de la base de datos
@@ -98,6 +106,7 @@ async function alta() {
   try {
     const nuevo = await crearTrabajador(name, shifts, equipo.length);
     equipo.push(nuevo);
+    $('eq-filtro').value = ''; // que el filtro no esconda al recién añadido
     nameIn.value = ''; hoursIn.value = '';
     nameIn.focus();
     render();
@@ -107,12 +116,51 @@ async function alta() {
 function render() {
   const list = $('worker-list');
   list.innerHTML = '';
+  $('eq-titulo').textContent = 'Equipo (' + equipo.length + ')';
   if (equipo.length === 0) {
     list.innerHTML = '<span class="empty-note">Sin trabajadores todavía. Añade el primero arriba.</span>';
   } else {
-    for (const w of equipo) list.append(...filaTrabajador(w));
+    for (const w of equipo) {
+      if (!fichas.has(w)) fichas.set(w, filaTrabajador(w));
+      list.appendChild(fichas.get(w));
+    }
+    const nada = document.createElement('span');
+    nada.className = 'empty-note eq-nada';
+    nada.textContent = 'Nadie coincide con esa búsqueda.';
+    nada.hidden = true;
+    list.appendChild(nada);
   }
   if (bajas.length > 0) list.appendChild(seccionBajas());
+  sincronizarFichas();
+  filtrar();
+}
+
+/* Deja desplegada solo la ficha recordada */
+function sincronizarFichas() {
+  for (const f of $('worker-list').querySelectorAll('.eq-ficha')) {
+    const abierta = f.dataset.id === abiertaId;
+    f.classList.toggle('abierta', abierta);
+    f.querySelector('.eq-cab').setAttribute('aria-expanded', abierta ? 'true' : 'false');
+    f.querySelector('.eq-cuerpo').hidden = !abierta;
+  }
+}
+
+/* El buscador solo aparece cuando la lista ya no cabe de un vistazo */
+function filtrar() {
+  const campo = $('eq-filtro');
+  campo.hidden = equipo.length <= 8;
+  if (campo.hidden) campo.value = '';
+  const llano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const q = llano(campo.value.trim());
+  const list = $('worker-list');
+  let visibles = 0;
+  for (const f of list.querySelectorAll('.eq-ficha')) {
+    const w = equipo.find((x) => String(x.id) === f.dataset.id);
+    f.hidden = !!q && !!w && !(llano(w.name) + ' ' + llano(w.full_name)).includes(q);
+    if (!f.hidden) visibles++;
+  }
+  const nada = list.querySelector('.eq-nada');
+  if (nada) nada.hidden = !q || visibles > 0;
 }
 
 /* Bajas: plegado, porque es consulta ocasional y no puede estorbar a la
@@ -225,7 +273,7 @@ function filaBaja(w) {
      botón que va a fallar. */
   const del = document.createElement('button');
   del.type = 'button';
-  del.className = 'del'; del.textContent = '✕';
+  del.className = 'btn small danger'; del.textContent = 'Eliminar';
   del.title = 'Eliminar definitivamente (solo si no tiene fichajes)';
   del.addEventListener('click', () => eliminarDelTodo(w));
 
@@ -270,9 +318,49 @@ function periodo(r) {
     : ' (' + f(r.primero) + ')';
 }
 
+/* Un control con su etiqueta visible. Si es un campo, la etiqueta es un
+   <label>; si son botones o paneles, un bloque con título. */
+function campo(etiqueta, ...nodos) {
+  const esCampo = nodos.length === 1 && /^(INPUT|SELECT)$/.test(nodos[0].tagName);
+  const caja = document.createElement(esCampo ? 'label' : 'div');
+  caja.className = 'eqc-campo';
+  const et = document.createElement('span');
+  et.className = 'eqc-etiqueta';
+  et.textContent = etiqueta;
+  caja.append(et, ...nodos);
+  return caja;
+}
+
+function deVacacionesHoy(w) {
+  const hoy = diaDe(new Date());
+  return (w.vacs || []).some((v) => v.id !== null && v.start_date <= hoy && hoy <= v.end_date);
+}
+
 function filaTrabajador(w) {
-  const row = document.createElement('div');
-  row.className = 'worker-row';
+  /* Cabecera plegada: lo que se necesita ver sin abrir */
+  const cab = document.createElement('button');
+  cab.type = 'button';
+  cab.className = 'eq-cab';
+  const pintaCab = () => {
+    cab.innerHTML = '';
+    const pieza = (clase, texto) => {
+      const s = document.createElement('span');
+      s.className = clase;
+      s.textContent = texto;
+      cab.appendChild(s);
+    };
+    pieza('eq-nombre', w.name);
+    if (w.cargo === 'manager' || w.cargo === 'encargado') pieza('eq-chip', CARGOS[w.cargo]);
+    pieza('eq-turnos', w.weekly_shifts + (Number(w.weekly_shifts) === 1 ? ' turno/sem' : ' turnos/sem'));
+    if (!(w.full_name && w.nif)) pieza('eq-marca falta', 'Faltan datos');
+    if (deVacacionesHoy(w)) pieza('eq-marca vac', 'De vacaciones');
+    pieza('eq-flecha', '');
+  };
+  pintaCab();
+  cab.addEventListener('click', () => {
+    abiertaId = abiertaId === String(w.id) ? null : String(w.id);
+    sincronizarFichas();
+  });
 
   // Nombre editable en línea
   const nameIn = document.createElement('input');
@@ -281,7 +369,7 @@ function filaTrabajador(w) {
   nameIn.addEventListener('change', async () => {
     const v = nameIn.value.trim();
     if (!v) { nameIn.value = w.name; return; }
-    try { await actualizarTrabajador(w.id, { name: v }); w.name = v; }
+    try { await actualizarTrabajador(w.id, { name: v }); w.name = v; pintaCab(); }
     catch (err) { nameIn.value = w.name; toast(err.message); }
   });
 
@@ -291,19 +379,16 @@ function filaTrabajador(w) {
   hoursIn.addEventListener('change', async () => {
     const v = parseInt(hoursIn.value, 10);
     if (!(v >= 1 && v <= 20)) { hoursIn.value = w.weekly_shifts; return; }
-    try { await actualizarTrabajador(w.id, { weekly_shifts: v }); w.weekly_shifts = v; }
+    try { await actualizarTrabajador(w.id, { weekly_shifts: v }); w.weekly_shifts = v; pintaCab(); }
     catch (err) { hoursIn.value = w.weekly_shifts; toast(err.message); }
   });
-
-  const lbl = document.createElement('span');
-  lbl.className = 'h-label'; lbl.textContent = 'turnos/sem';
 
   // Datos personales (para el registro legal) — botón que abre un diálogo
   const datosBtn = document.createElement('button');
   datosBtn.type = 'button'; datosBtn.className = 'btn small';
   const pintaDatos = () => {
     const completo = !!(w.full_name && w.nif);
-    datosBtn.textContent = completo ? 'Datos personales ✓' : 'Datos personales';
+    datosBtn.textContent = completo ? 'Editar datos ✓' : 'Añadir datos';
     datosBtn.classList.toggle('ok', completo);
     datosBtn.title = completo
       ? (w.full_name + ' · ' + w.nif)
@@ -334,6 +419,7 @@ function filaTrabajador(w) {
       });
       w.full_name = r.full_name; w.nif = r.nif; w.nss = r.nss;
       pintaDatos();
+      pintaCab();
       toast('Datos guardados');
     } catch (err) { toast(err.message); }
   });
@@ -362,6 +448,7 @@ function filaTrabajador(w) {
     try {
       await cambiarCargo(w.id, nuevo);
       w.cargo = nuevo;
+      pintaCab();
       toast(w.name + ' ahora es ' + CARGOS[nuevo].toLowerCase());
     } catch (err) {
       cargoSel.value = antes;
@@ -370,21 +457,27 @@ function filaTrabajador(w) {
     }
   });
 
-  // Botón vacaciones 🏖 con panel desplegable
+  // Botón de vacaciones con panel desplegable
   const vacBtn = document.createElement('button');
   vacBtn.type = 'button';
   vacBtn.className = 'btn small';
-  vacBtn.textContent = '🏖 ' + w.vacs.length;
-  vacBtn.title = 'Vacaciones';
+  vacBtn.setAttribute('aria-expanded', 'false');
+  const pintaVac = () => {
+    const n = w.vacs.filter((v) => v.id !== null).length;
+    vacBtn.textContent = n === 0 ? 'Añadir vacaciones'
+      : 'Ver ' + n + (n === 1 ? ' periodo' : ' periodos');
+    pintaCab();
+  };
+  pintaVac();
 
-  /* Dar de baja, NO borrar. Antes esta ✕ hacía un DELETE que se llevaba en
+  /* Dar de baja, NO borrar. Antes la ✕ hacía un DELETE que se llevaba en
      cascada todos sus fichajes —registro de jornada de conservación
      obligatoria durante cuatro años— y el aviso solo hablaba de cuadrantes.
      Ahora, si tiene fichajes, la única salida es la baja; si no tiene
      ninguno (alta equivocada), se ofrece eliminarlo de verdad. */
   const del = document.createElement('button');
   del.type = 'button';
-  del.className = 'del'; del.textContent = '✕'; del.title = 'Dar de baja';
+  del.className = 'eq-baja'; del.textContent = 'Dar de baja';
   del.addEventListener('click', async () => {
     let resumen = null;
     try { resumen = await resumenRegistro(w.id); }
@@ -439,9 +532,13 @@ function filaTrabajador(w) {
   const invBtn = document.createElement('button');
   invBtn.type = 'button';
   invBtn.className = 'btn small';
-  invBtn.textContent = '🔑 Acceso';
+  invBtn.textContent = 'Código de acceso';
+  invBtn.setAttribute('aria-expanded', 'false');
   invBtn.title = 'Código de acceso para el empleado';
-  invBtn.addEventListener('click', () => mostrarInvitacion(w, invPanel));
+  invBtn.addEventListener('click', () => {
+    mostrarInvitacion(w, invPanel);
+    invBtn.setAttribute('aria-expanded', invPanel.hidden ? 'false' : 'true');
+  });
 
   /* Reiniciar el PIN del kiosco. Faltaba y dejaba tirado a quien lo
      olvidaba: solo lo podía poner el propio empleado. No se pone uno
@@ -450,7 +547,7 @@ function filaTrabajador(w) {
   const pinBtn = document.createElement('button');
   pinBtn.type = 'button';
   pinBtn.className = 'btn small';
-  pinBtn.textContent = '🔢 PIN';
+  pinBtn.textContent = 'Reiniciar PIN';
   pinBtn.title = 'Reiniciar el PIN del kiosco';
   pinBtn.addEventListener('click', async () => {
     const ok = await confirmar(
@@ -465,11 +562,6 @@ function filaTrabajador(w) {
     } catch (err) { toast(err.message); }
   });
 
-  const acciones = document.createElement('div');
-  acciones.className = 'worker-acc';
-  acciones.append(hoursIn, lbl, cargoSel, datosBtn, vacBtn, invBtn, pinBtn, del);
-  row.append(nameIn, acciones);
-
   // Panel de vacaciones
   const panel = document.createElement('div');
   panel.className = 'vac-panel';
@@ -482,7 +574,7 @@ function filaTrabajador(w) {
       p.className = 'h-label'; p.textContent = 'Sin periodos de vacaciones.';
       panel.appendChild(p);
     }
-    for (const vac of w.vacs) panel.appendChild(filaVacacion(w, vac, vacBtn, pintaPanel));
+    for (const vac of w.vacs) panel.appendChild(filaVacacion(w, vac, pintaVac, pintaPanel));
     const add = document.createElement('button');
     add.type = 'button';
     add.className = 'btn small';
@@ -497,6 +589,7 @@ function filaTrabajador(w) {
 
   vacBtn.addEventListener('click', () => {
     panel.hidden = !panel.hidden;
+    vacBtn.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
     if (!panel.hidden) pintaPanel();
   });
 
@@ -504,7 +597,30 @@ function filaTrabajador(w) {
   invPanel.className = 'inv-panel';
   invPanel.hidden = true;
 
-  return [row, panel, invPanel];
+  const botones = document.createElement('div');
+  botones.className = 'eq-botones';
+  botones.append(invBtn, pinBtn);
+
+  const cuerpo = document.createElement('div');
+  cuerpo.className = 'eq-cuerpo';
+  cuerpo.id = 'eq-cuerpo-' + w.id;
+  cuerpo.hidden = true;
+  cuerpo.append(
+    campo('Nombre en el cuadrante', nameIn),
+    campo('Turnos por semana', hoursIn),
+    campo('Cargo', cargoSel),
+    campo('Datos personales', datosBtn),
+    campo('Vacaciones', vacBtn, panel),
+    campo('Acceso a la app', botones, invPanel),
+    del,
+  );
+  cab.setAttribute('aria-controls', cuerpo.id);
+
+  const ficha = document.createElement('div');
+  ficha.className = 'eq-ficha';
+  ficha.dataset.id = String(w.id);
+  ficha.append(cab, cuerpo);
+  return ficha;
 }
 
 /* Panel de código de invitación de un trabajador */
@@ -575,7 +691,7 @@ function pintarInvitacion(w, panel, inv) {
   }
 }
 
-function filaVacacion(w, vac, vacBtn, pintaPanel) {
+function filaVacacion(w, vac, pintaVac, pintaPanel) {
   const vr = document.createElement('div');
   vr.className = 'vac-row';
 
@@ -598,7 +714,7 @@ function filaVacacion(w, vac, vacBtn, pintaPanel) {
         await actualizarVacacion(vac.id, { start_date: from.value, end_date: to.value });
       }
       vac.start_date = from.value; vac.end_date = to.value;
-      vacBtn.textContent = '🏖 ' + w.vacs.filter((v) => v.id !== null).length;
+      pintaVac();
     } catch (err) { toast(err.message); }
   };
   from.addEventListener('change', guardarFechas);
@@ -606,7 +722,7 @@ function filaVacacion(w, vac, vacBtn, pintaPanel) {
 
   const rm = document.createElement('button');
   rm.type = 'button';
-  rm.className = 'del'; rm.textContent = '✕'; rm.title = 'Quitar periodo';
+  rm.className = 'btn small danger'; rm.textContent = 'Quitar'; rm.title = 'Quitar periodo';
   rm.addEventListener('click', async () => {
     if (vac.id !== null) {
       const ok = await confirmar(
@@ -618,7 +734,7 @@ function filaVacacion(w, vac, vacBtn, pintaPanel) {
     try {
       if (vac.id !== null) await borrarVacacion(vac.id);
       w.vacs = w.vacs.filter((v) => v !== vac);
-      vacBtn.textContent = '🏖 ' + w.vacs.filter((v) => v.id !== null).length;
+      pintaVac();
       pintaPanel();
     } catch (err) { toast(err.message); }
   });

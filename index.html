@@ -192,8 +192,11 @@
     <section class="panel">
       <h2>Códigos de alta</h2>
       <p class="note">Sin código no se puede crear una empresa. Uno por cliente vendido; sirve una sola vez.</p>
-      <div class="setting-row">
-        <input type="text" id="cons-nota" maxlength="80" placeholder="Para quién es. Ej.: Bar Manolo, Telde">
+      <div class="cons-form">
+        <label class="eqc-campo">
+          <span class="eqc-etiqueta">Para quién es el código</span>
+          <input type="text" id="cons-nota" maxlength="80" placeholder="Ej.: Bar Manolo, Telde">
+        </label>
         <button class="btn primary" id="cons-nuevo-codigo" type="button">Emitir código</button>
       </div>
       <div id="cons-codigos" class="plat-lista"></div>
@@ -202,8 +205,11 @@
     <section class="panel">
       <h2>Enseñar StaffPoint</h2>
       <p class="note">Crea una empresa ficticia —equipo, cuadrante publicado, solicitudes y registro de jornada con horas— para enseñársela a un cliente <b>sin abrirle los datos reales de tu plantilla</b>. Entras en ella como en cualquier otra y la borras cuando quieras.</p>
-      <div class="setting-row">
-        <input type="text" id="cons-demo-nombre" maxlength="60" placeholder="Nombre (opcional). Ej.: Bar Manolo">
+      <div class="cons-form">
+        <label class="eqc-campo">
+          <span class="eqc-etiqueta">Nombre de la demo (opcional)</span>
+          <input type="text" id="cons-demo-nombre" maxlength="60" placeholder="Ej.: Bar Manolo">
+        </label>
         <button class="btn primary" id="cons-crear-demo" type="button">Crear demo</button>
         <button class="btn" id="cons-borrar-demos" type="button">Borrar demos</button>
       </div>
@@ -226,10 +232,9 @@
   <select id="selector-negocio" class="sel-negocio" hidden aria-label="Cambiar de negocio"></select>
   <span class="app-version ver-chip" title="Versión de la aplicación"></span>
   <span id="sync-status"></span>
-  <nav class="tabs">
+  <nav class="tabs" aria-label="Secciones">
     <button class="tab-btn active solo-gestor" data-tab="hoy">Hoy</button>
     <button class="tab-btn solo-gestor" data-tab="cuadrante">Cuadrante</button>
-    <button class="tab-btn solo-gestor" data-tab="programar">Programadas</button>
     <button class="tab-btn solo-gestor" data-tab="equipo">Equipo</button>
     <button class="tab-btn solo-supervision solo-probador" data-tab="fichaje" hidden>Fichaje</button>
     <button class="tab-btn solo-supervision" data-tab="tareas">Tareas y avisos <span id="badge-tareas" class="badge" hidden></span></button>
@@ -238,14 +243,13 @@
     <button class="tab-btn active solo-empleado" data-tab="emp-hoy">Hoy</button>
     <button class="tab-btn solo-empleado" data-tab="emp-turnos">Mis turnos</button>
     <button class="tab-btn solo-empleado solo-probador" data-tab="emp-fichaje" hidden>Mi registro</button>
-    <button class="tab-btn solo-empleado" data-tab="emp-cuadrante">Cuadrantes</button>
+    <button class="tab-btn solo-empleado" data-tab="emp-cuadrante">Cuadrante</button>
     <button class="tab-btn solo-empleado" data-tab="emp-solicitudes">Solicitudes</button>
     <button class="tab-btn solo-empleado" data-tab="emp-ajustes">Ajustes</button>
   </nav>
   <button class="campana" id="btn-campana" type="button" aria-label="Notificaciones">
       🔔<span id="badge-campana" class="badge" hidden></span>
     </button>
-    <button id="btn-salir" class="tab-btn">Cerrar sesión</button>
     <div id="panel-notif" class="panel-notif" hidden>
       <div class="notif-cab">
         <span>Notificaciones</span>
@@ -267,78 +271,59 @@
   </section>
 
   <section class="solo-gestor" id="tab-cuadrante" hidden>
+    <div class="segmentado" role="group" aria-label="Vista del cuadrante">
+      <button type="button" data-ir="cuadrante" aria-current="page">Editar semana</button>
+      <button type="button" data-ir="programar">Todas las semanas</button>
+    </div>
     <div class="tablon" id="tablon-gestor" hidden></div>
-    <div class="week-strip-wrap">
-      <div class="week-strip" id="week-strip"></div>
-      <div class="week-leyenda">
-        <span class="lg lg-draft">Borrador</span>
-        <span class="lg lg-scheduled">Programada</span>
-        <span class="lg lg-publicada">Publicada</span>
-        <span class="lg lg-archivada">Archivada</span>
-        <span class="lg lg-nueva">Sin crear</span>
-        <span class="lg lg-sep">|</span>
-        <span class="lg lg-ojo-on">La ve el equipo</span>
-        <span class="lg lg-ojo-off">No la ve</span>
-      </div>
-    </div>
-
-    <div class="toolbar">
-      <div class="week-picker">
-        <button class="btn small" id="wk-prev" type="button">‹</button>
-        <input type="date" id="wk-date">
-        <button class="btn small" id="wk-next" type="button">›</button>
-        <span id="wk-label"></span>
-      </div>
-
-      <div class="week-actions-bar">
-        <button class="btn small" id="btn-copiar" type="button">Copiar de…</button>
-        <button class="btn small" id="btn-vaciar" type="button">Vaciar</button>
-        <span class="sep-acciones"></span>
-        <button class="btn small" id="btn-png" type="button" title="Descargar como imagen">🖼 PNG</button>
-        <button class="btn small" id="btn-compartir" type="button" title="Compartir por WhatsApp u otras apps">📤 Compartir</button>
-        <button class="btn small" id="btn-imprimir" type="button" title="Imprimir">🖨 Imprimir</button>
-        <span class="sep-acciones"></span>
-        <button class="btn small" id="btn-programar" type="button">Programar</button>
-        <button class="btn small primary" id="btn-mostrar" type="button">Mostrar ya</button>
-        <button class="btn small danger" id="btn-ocultar" type="button" hidden>Ocultar</button>
-        <button class="btn small" id="btn-auto" type="button" hidden>↺ Automático</button>
-      </div>
-
-      <div class="pub-override">
-        <label for="wk-manual">Fecha y hora de publicación de esta semana</label>
-        <div class="pub-override-row">
-          <input type="datetime-local" id="wk-manual">
-          <button class="btn small" id="btn-manual" type="button">Guardar</button>
+    <div class="wk-barra">
+      <div class="wk-cab">
+        <button class="btn small wk-flecha" id="wk-prev" type="button" aria-label="Semana anterior">‹</button>
+        <div class="wk-centro">
+          <button class="wk-titulo" id="wk-titulo" type="button"><span id="wk-label"></span> <span aria-hidden="true">▾</span></button>
+          <input type="date" id="wk-date" class="wk-fecha-oculta" tabindex="-1" aria-label="Ir a la semana del día">
         </div>
+        <button class="btn small wk-flecha" id="wk-next" type="button" aria-label="Semana siguiente">›</button>
+        <button class="btn small" id="wk-hoy" type="button" hidden>Hoy</button>
+      </div>
+
+      <div class="pub-resumen">
+        <div class="pub-marcas">
+          <span id="wk-status" class="status-chip"></span>
+          <span id="wk-ojo" class="ojo"></span>
+        </div>
+        <button class="btn small" id="btn-publicar" type="button" aria-haspopup="menu" aria-expanded="false">Publicar</button>
+        <button class="btn small btn-mas-acc" id="btn-acciones" type="button" aria-label="Más acciones de la semana" aria-haspopup="menu" aria-expanded="false">⋯</button>
       </div>
     </div>
+    <p class="pub-info" id="wk-publish-info"></p>
 
-    <div class="pub-resumen">
-      <span id="wk-status" class="status-chip"></span>
-      <span id="wk-ojo" class="ojo"></span>
-      <span id="wk-publish-info" class="pub-info"></span>
-    </div>
+    <div class="week-strip" id="week-strip"></div>
 
     <div class="worker-strip" id="worker-strip"></div>
-    <p class="strip-hint">Toca un trabajador para seleccionarlo y luego toca un puesto para colocarlo. Toca un chip para quitarlo. En escritorio también puedes arrastrar.</p>
+    <p class="strip-hint">Elige a alguien y toca un puesto. Toca un nombre para quitarlo.</p>
 
-    <div class="grid-scroller">
-      <div id="banner-cambios" class="banner-cambios" hidden>
-        <div class="bc-txt">
-          <b>⚠️ Esta semana tiene cambios sin avisar</b>
-          <span>El equipo ya la ve. Pulsa para avisarles de que revisen sus turnos. El aviso seguirá aquí hasta que lo hagas.</span>
-        </div>
-        <button class="btn primary" id="btn-avisar-cambios" type="button">📢 Avisar al equipo</button>
+    <div id="banner-cambios" class="banner-cambios" hidden>
+      <div class="bc-txt">
+        <b>⚠️ Esta semana tiene cambios sin avisar</b>
+        <span>El equipo ya la ve. Pulsa para avisarles de que revisen sus turnos. El aviso seguirá aquí hasta que lo hagas.</span>
       </div>
+      <button class="btn primary" id="btn-avisar-cambios" type="button">📢 Avisar al equipo</button>
+    </div>
+    <div class="grid-scroller">
       <div class="grid" id="grid"></div>
     </div>
   </section>
 
   <!-- ============ TAB PROGRAMADAS ============ -->
   <section class="solo-gestor" id="tab-programar" hidden>
+    <div class="segmentado" role="group" aria-label="Vista del cuadrante">
+      <button type="button" data-ir="cuadrante">Editar semana</button>
+      <button type="button" data-ir="programar" aria-current="page">Todas las semanas</button>
+    </div>
     <div class="panel">
       <h2>Semanas</h2>
-      <p class="note">Los empleados ven una semana desde que llega su fecha de publicación hasta que termina; después se archiva y solo la ves tú. Puedes adelantar («Mostrar») u ocultar cualquier semana sin perder su fecha programada, y «↺ Automático» devuelve el comportamiento normal.</p>
+      <p class="note">El equipo ve cada semana desde su fecha de publicación hasta que termina, salvo que la muestres u ocultes a mano.</p>
       <div class="week-list" id="lista-semanas"></div>
     </div>
   </section>
@@ -347,20 +332,29 @@
   <section class="solo-gestor" id="tab-equipo" hidden>
     <div class="panel">
       <h2>Añadir trabajador</h2>
-      <div class="add-form">
-        <input type="text" id="new-name" placeholder="Nombre" maxlength="30">
-        <input type="number" id="new-hours" placeholder="Turnos/sem" min="1" max="20">
+      <div class="add-form eq-add">
+        <label class="eqc-campo">
+          <span class="eqc-etiqueta">Nombre</span>
+          <input type="text" id="new-name" placeholder="Ej.: Fran" maxlength="30">
+        </label>
+        <label class="eqc-campo">
+          <span class="eqc-etiqueta">Turnos por semana</span>
+          <input type="number" id="new-hours" placeholder="5" min="1" max="20">
+        </label>
         <button class="btn primary" id="btn-add" type="button">Añadir</button>
       </div>
-      <div class="worker-list" id="worker-list"></div>
     </div>
 
     <div class="panel">
-      <h2>Funcionamiento</h2>
-      <div class="setting-row">
-        <span class="note">Cada trabajador tiene un número de turnos semanales. Cada vez que lo colocas en un puesto (día o noche) consume 1 turno. Al completarlos su tarjeta se atenúa, y si se pasa se marca en amarillo. Las vacaciones (🏖) avisan y marcan, pero no bloquean.</span>
-      </div>
+      <h2 id="eq-titulo">Equipo</h2>
+      <input type="search" id="eq-filtro" class="eq-filtro" placeholder="Buscar por nombre" aria-label="Buscar en el equipo por nombre" autocomplete="off" hidden>
+      <div class="worker-list" id="worker-list"></div>
     </div>
+
+    <details class="panel eq-ayuda">
+      <summary>Cómo funciona</summary>
+      <p class="note">Cada trabajador tiene un número de turnos semanales. Cada vez que lo colocas en un puesto (día o noche) consume 1 turno. Al completarlos su tarjeta se atenúa, y si se pasa se marca en amarillo. Las vacaciones avisan y marcan, pero no bloquean.</p>
+    </details>
   </section>
 
   <!-- ============ TAB TAREAS ============ -->
@@ -704,6 +698,9 @@
 
       </div>
     </details>
+    <div class="ajustes-salir">
+      <button class="btn danger js-salir" type="button">Cerrar sesión</button>
+    </div>
     <p class="version-pie">
       StaffPoint <span class="app-version"></span> · service worker <span class="sw-version"></span>
       <span class="version-desfase" hidden>⚠ Hay una versión más nueva: cierra la app y vuelve a abrirla.</span>
@@ -718,9 +715,9 @@
     <div class="tablon" id="tablon-empleado" hidden></div>
     <div class="toolbar">
       <div class="week-picker">
-        <button class="btn small" id="emp-prev" type="button">‹</button>
+        <button class="btn small" id="emp-prev" type="button" aria-label="Semana anterior">‹</button>
         <span id="emp-week-label"></span>
-        <button class="btn small" id="emp-next" type="button">›</button>
+        <button class="btn small" id="emp-next" type="button" aria-label="Semana siguiente">›</button>
       </div>
     </div>
     <p class="strip-hint">Toca un nombre para resaltar sus turnos en el cuadrante.</p>
@@ -733,14 +730,15 @@
   <section id="tab-emp-hoy" class="solo-empleado" hidden>
     <div class="tablon" id="tablon-emp-hoy" hidden></div>
     <div id="emp-hoy"></div>
+    <!-- Solo el encargado: el panel del equipo va justo DESPUÉS de su jornada
+         y antes de sus próximos turnos —al final quedaba fuera de pantalla—,
+         con un único "Hoy" y no dos pestañas con el mismo nombre. Lo rellena
+         abrirHoy() desde app.js; para un empleado queda vacío. -->
+    <div id="emp-hoy-equipo"></div>
     <div class="panel">
       <h2>Próximos turnos</h2>
       <div id="emp-proximos"></div>
     </div>
-    <!-- Solo el encargado: el panel del equipo se añade DEBAJO de lo suyo,
-         para que tenga un único "Hoy" y no dos pestañas con el mismo
-         nombre. Lo rellena abrirHoy() desde app.js. -->
-    <div id="emp-hoy-equipo"></div>
   </section>
 
   <!-- ============ EMPLEADO · AJUSTES ============ -->
@@ -860,6 +858,9 @@
 
       </div>
     </details>
+    <div class="ajustes-salir">
+      <button class="btn danger js-salir" type="button">Cerrar sesión</button>
+    </div>
     <p class="version-pie">
       StaffPoint <span class="app-version"></span> · service worker <span class="sw-version"></span>
       <span class="version-desfase" hidden>⚠ Hay una versión más nueva: cierra la app y vuelve a abrirla.</span>
@@ -937,6 +938,80 @@
 <!-- supabase-js va aquí y no como import: su build ESM se trae seis paquetes
      más del CDN y no se puede alojar. Ver js/vendor/README.md. -->
 <script src="js/vendor/supabase-js-2.45.4.umd.js"></script>
-<script type="module" src="js/app.js"></script>
+<!-- Arranque. Solo por el salto desde la v102: en la primera apertura manda
+     todavía su service worker y la caché HTTP puede mezclar este HTML con JS
+     viejo, así que antes de arrancar se renuevan todos los archivos y se
+     recarga una vez. Se puede quitar (dejando el script type="module" de
+     js/app.js) cuando nadie use una versión anterior a la v103. -->
+<script>
+(function () {
+  var MARCA = 'staffpoint-cache-v103';
+  var arrancado = false;
+
+  function arrancar() {
+    if (arrancado) return;
+    arrancado = true;
+    var s = document.createElement('script');
+    s.type = 'module';
+    s.src = 'js/app.js';
+    document.body.appendChild(s);
+  }
+  function marcar() {
+    try { localStorage.setItem(MARCA, '1'); return localStorage.getItem(MARCA) === '1'; }
+    catch (e) { return false; }
+  }
+  // Sin poder guardar la marca no se recarga nunca: sería un bucle
+  function hayAlmacen() {
+    try {
+      localStorage.setItem(MARCA + '-prueba', '1');
+      localStorage.removeItem(MARCA + '-prueba');
+      return true;
+    } catch (e) { return false; }
+  }
+
+  try {
+    if (!hayAlmacen() || localStorage.getItem(MARCA)
+        || !navigator.serviceWorker || !navigator.serviceWorker.controller) {
+      marcar();
+      arrancar();
+      return;
+    }
+    // Sin conexión no hay nada que renovar: se reintenta otro día
+    if (navigator.onLine === false) { arrancar(); return; }
+
+    var pedir = function (ruta) {
+      return fetch(ruta, { cache: 'reload' }).then(function (r) {
+        if (!r.ok) throw new Error(ruta);
+        return r;
+      });
+    };
+    var plazo = setTimeout(arrancar, 8000);
+
+    pedir('sw.js')
+      .then(function (r) { return r.text(); })
+      .then(function (texto) {
+        var lista = texto.split('const ARCHIVOS = [')[1].split('];')[0];
+        var rutas = (lista.match(/'\.\/[^']*'/g) || [])
+          .map(function (x) { return x.slice(1, -1); })
+          .filter(function (x) { return x === './' || /\.(js|css|html)$/.test(x); });
+        // Un sw.js anterior a la v103 (aún sin propagar) no sirve de guía
+        if (rutas.indexOf('./js/ui/navegacion.js') < 0) throw new Error('sw.js antiguo');
+        return Promise.all(rutas.map(function (ruta) {
+          return pedir(ruta).then(function (r) { return r.arrayBuffer(); });
+        }));
+      })
+      .then(function () {
+        clearTimeout(plazo);
+        if (arrancado) return;
+        // La recarga conserva el #... (recuperar contraseña, vincular kiosco)
+        if (marcar()) location.reload();
+        else arrancar();
+      })
+      .catch(function () { clearTimeout(plazo); arrancar(); });
+  } catch (e) {
+    arrancar();
+  }
+})();
+</script>
 </body>
 </html>

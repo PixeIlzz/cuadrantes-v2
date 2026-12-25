@@ -14,6 +14,7 @@ import {
 } from '../data/plataforma.js';
 import { toast } from './toast.js';
 import { confirmar, pedirDatos, pedirTexto } from './confirmar.js';
+import { botonMenu } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -159,11 +160,11 @@ function filaNegocio(n) {
                    : (n.activo ? '' : ' <span class="plat-tag">suspendida</span>'))
     + (n.fichaje_activo ? ' <span class="plat-tag ok">fichaje</span>' : '')
     + '</div>'
-    + '<div class="plat-meta">'
-    + (n.n_empleados || 0) + ' empleados · ' + (n.n_cuentas || 0) + ' cuentas'
-    + ' · alta ' + fecha(n.alta)
-    + ' · acceso ' + esc(hace(n.ultimo_acceso))
-    + ' · fichaje ' + esc(hace(n.ultimo_fichaje))
+    + '<div class="cons-lineas">'
+    + '<div>' + (n.n_empleados || 0) + ' empleados · ' + (n.n_cuentas || 0) + ' cuentas</div>'
+    + '<div>Alta: ' + fecha(n.alta) + '</div>'
+    + '<div>Último acceso: ' + esc(hace(n.ultimo_acceso)) + '</div>'
+    + '<div>Último fichaje: ' + esc(hace(n.ultimo_fichaje)) + '</div>'
     + '</div>';
 
   const acc = document.createElement('div');
@@ -172,17 +173,16 @@ function filaNegocio(n) {
   const bDet = document.createElement('button');
   bDet.type = 'button'; bDet.className = 'btn small';
   bDet.textContent = 'Ficha';
+  bDet.setAttribute('aria-expanded', 'false');
 
   const bSop = document.createElement('button');
   bSop.type = 'button'; bSop.className = 'btn small primary';
   bSop.textContent = 'Soporte';
   bSop.addEventListener('click', () => pedirSoporte(n));
 
-  const bEst = document.createElement('button');
-  bEst.type = 'button';
-  bEst.className = 'btn small' + (n.activo ? ' danger' : ' primary');
-  bEst.textContent = n.activo ? 'Suspender' : 'Reactivar';
-  bEst.addEventListener('click', async () => {
+  /* Lo demás va en "⋯". Mientras una operación está en marcha se desactiva
+     ese botón, para que un doble clic no la lance dos veces. */
+  const suspender = async () => {
     if (n.activo) {
       const ok = await confirmar(
         'Se cortará el acceso de ' + n.nombre + '. Los datos NO se borran: al '
@@ -190,18 +190,15 @@ function filaNegocio(n) {
         { textoOk: 'Suspender', textoNo: 'Cancelar', peligro: true });
       if (!ok) return;
     }
-    bEst.disabled = true;
+    mas.disabled = true;
     try {
       await cambiarEstadoNegocio(n.id, !n.activo);
       toast(n.activo ? 'Empresa suspendida' : 'Empresa reactivada');
       pintarNegocios();
-    } catch (err) { toast(err.message); bEst.disabled = false; }
-  });
+    } catch (err) { toast(err.message); mas.disabled = false; }
+  };
 
-  const bArch = document.createElement('button');
-  bArch.type = 'button'; bArch.className = 'btn small';
-  bArch.textContent = n.archivado ? 'Desarchivar' : 'Archivar';
-  bArch.addEventListener('click', async () => {
+  const archivar = async () => {
     if (!n.archivado) {
       const ok = await confirmar(
         'Archivar ' + n.nombre + ' es para cuando el cliente se va: los datos se '
@@ -210,31 +207,36 @@ function filaNegocio(n) {
         { textoOk: 'Archivar', textoNo: 'Cancelar' });
       if (!ok) return;
     }
-    bArch.disabled = true;
+    mas.disabled = true;
     try {
       await archivarNegocio(n.id, !n.archivado);
       toast(n.archivado ? 'Empresa desarchivada' : 'Empresa archivada');
       pintarNegocios();
-    } catch (err) { toast(err.message); bArch.disabled = false; }
-  });
+    } catch (err) { toast(err.message); mas.disabled = false; }
+  };
 
-  const bExp = document.createElement('button');
-  bExp.type = 'button'; bExp.className = 'btn small';
-  bExp.textContent = 'Exportar';
-  bExp.title = 'Descargar todos los datos de la empresa';
-  bExp.addEventListener('click', async () => {
-    bExp.disabled = true;
+  const exportar = async () => {
+    mas.disabled = true;
     try { await descargarExport(n); }
     catch (err) { toast(err.message); }
-    finally { bExp.disabled = false; }
-  });
+    finally { mas.disabled = false; }
+  };
 
-  const bDel = document.createElement('button');
-  bDel.type = 'button'; bDel.className = 'btn small danger';
-  bDel.textContent = 'Eliminar';
-  bDel.addEventListener('click', () => pedirEliminar(n));
+  const eliminar = async () => {
+    mas.disabled = true;
+    try { await pedirEliminar(n); }
+    finally { mas.disabled = false; }
+  };
 
-  acc.append(bDet, bSop, bEst, bArch, bExp, bDel);
+  const mas = botonMenu('Más acciones para ' + n.nombre, () => [
+    { texto: 'Exportar datos', nota: 'Descargar todos los datos de la empresa', alElegir: exportar },
+    { texto: n.archivado ? 'Desarchivar' : 'Archivar', alElegir: archivar },
+    { texto: n.activo ? 'Suspender' : 'Reactivar', alElegir: suspender },
+    'separador',
+    { texto: 'Eliminar', peligro: true, alElegir: eliminar },
+  ]);
+
+  acc.append(bDet, bSop, mas);
   fila.append(datos, acc);
   caja.appendChild(fila);
 
@@ -246,6 +248,7 @@ function filaNegocio(n) {
   let cargada = false;
   bDet.addEventListener('click', async () => {
     ficha.hidden = !ficha.hidden;
+    bDet.setAttribute('aria-expanded', ficha.hidden ? 'false' : 'true');
     if (ficha.hidden || cargada) return;
     ficha.innerHTML = '<span class="empty-note">Cargando ficha…</span>';
     try {

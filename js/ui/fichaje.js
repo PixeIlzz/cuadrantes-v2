@@ -6,7 +6,7 @@ import {
   fichar, misFichajesHoy, miEstado, fichajesHoyEquipo, fichajesDe,
   horarioNegocio, guardarHorarioFichaje, corregirFichaje, borrarFichaje,
   datosLegales, guardarDatosLegales, estadoDeWorker,
-  suscribirFichajes, jornadaHoy, zonaNegocio,
+  suscribirFichajes, jornadaHoy, zonaNegocio, diaDe,
 } from '../data/fichaje.js';
 import { listarEquipo } from '../data/equipo.js';
 import { pintarArbolRegistro } from './registro-arbol.js';
@@ -178,6 +178,22 @@ export async function abrirFichajeGestor() {
   }
 }
 
+const GRUPOS_HOY = [
+  ['dentro', 'Trabajando ahora'],
+  ['turno', 'Con turno hoy'],
+  ['hecho', 'Han terminado'],
+  ['fuera', 'No trabajan hoy'],
+];
+
+/* "Sin fichar", con la hora a la que entra o debía entrar (zona del negocio) */
+function textoSinFichar(entra) {
+  if (!entra) return 'Sin fichar';
+  const ahora = minutosDelDia(new Date()) % 1440;   // algunos motores dan "24:00"
+  return ahora > hhmmAMin(entra)
+    ? '<span class="fe-debia">Debía entrar a las ' + esc(entra) + '</span>'
+    : 'Sin fichar · entra a las ' + esc(entra);
+}
+
 async function pintarEquipoHoy(cont) {
   let estado;
   try { estado = await jornadaHoy(); }
@@ -187,13 +203,16 @@ async function pintarEquipoHoy(cont) {
   const h = document.createElement('h2');
   h.className = 'fich-h2';
   h.textContent = 'Hoy · ' + new Date().toLocaleDateString('es-ES',
-    { weekday: 'long', day: 'numeric', month: 'long' });
+    { weekday: 'long', day: 'numeric', month: 'long', timeZone: zonaNegocio() });
   cont.appendChild(h);
 
-  const lista = document.createElement('div');
-  lista.className = 'fich-equipo';
+  const resumen = document.createElement('p');
+  resumen.className = 'fich-resumen-hoy';
+  cont.appendChild(resumen);
 
   const cfg = horarioNegocio();
+  const hoy = diaDe(new Date());
+  const grupos = { dentro: [], turno: [], hecho: [], fuera: [] };
 
   for (const e of estado) {
     const dentro = !!e.dentro;
@@ -203,6 +222,7 @@ async function pintarEquipoHoy(cont) {
     const tarde = (dentro && desde)
       ? !!calcularRetraso({ tipo: 'entrada', momento: desde }, tramos, cfg) : false;
     const segHoy = Number(e.seg_hoy) || 0;
+    const w = equipoCache.find((x) => x.id === e.worker_id) || { id: e.worker_id, name: e.name };
 
     const card = document.createElement('button');
     card.type = 'button';
@@ -212,19 +232,65 @@ async function pintarEquipoHoy(cont) {
     card.dataset.tarde = tarde ? '1' : '';
     card.dataset.max = String(maxMin);
 
-    const txt = !dentro && segHoy === 0 ? 'Sin fichar'
-      : (dentro ? 'Trabajando desde ' + hora(desde) : 'Jornada terminada');
+    /* Si ha fichado, manda el fichaje aunque estuviera de vacaciones o
+       librase. Sin fichar, primero las vacaciones y luego el turno. */
+    let grupo, txt;
+    if (dentro) {
+      grupo = 'dentro'; txt = 'Trabajando desde ' + hora(desde);
+    } else if (segHoy > 0) {
+      grupo = 'hecho'; txt = 'Jornada terminada';
+    } else if ((w.vacs || []).some((v) => v.start_date <= hoy && hoy <= v.end_date)) {
+      grupo = 'fuera'; txt = 'De vacaciones';
+    } else if (tramos.length === 0) {
+      grupo = 'fuera'; txt = 'Libre hoy';
+    } else {
+      grupo = 'turno';
+      // La primera hora de entrada; un tramo puede venir sin horas
+      const entra = tramos.map((t) => t && t.desde).filter(Boolean)
+        .map((x) => String(x).slice(0, 5)).sort()[0];
+      if (entra) card.dataset.entra = entra;
+      txt = textoSinFichar(entra);
+    }
+
     card.innerHTML = '<div class="fe-nombre"></div>'
       + '<div class="fe-estado">' + txt + '</div>'
       + '<div class="fe-timer"></div>'
-      + '<div class="fe-total">Hoy: ' + (segHoy > 0 ? segAHMS(segHoy) : '—') + '</div>';
+      + (dentro && segHoy > 0 ? '<div class="fe-total">Hoy: ' + segAHMS(segHoy) + '</div>' : '');
     card.dataset.seghoy = String(segHoy);
     card.querySelector('.fe-nombre').textContent = e.name;
-    const w = equipoCache.find((x) => x.id === e.worker_id) || { id: e.worker_id, name: e.name };
     card.addEventListener('click', () => abrirDetalleEmpleado(w));
-    lista.appendChild(card);
+    grupos[grupo].push(card);
   }
-  cont.appendChild(lista);
+
+  const cuenta = [];
+  if (grupos.dentro.length) cuenta.push(grupos.dentro.length + ' trabajando');
+  if (grupos.turno.length) cuenta.push(grupos.turno.length + ' por entrar');
+  if (grupos.hecho.length) cuenta.push(grupos.hecho.length + (grupos.hecho.length === 1 ? ' ha terminado' : ' han terminado'));
+  if (grupos.fuera.length) cuenta.push(grupos.fuera.length + (grupos.fuera.length === 1 ? ' no trabaja hoy' : ' no trabajan hoy'));
+  resumen.textContent = cuenta.join(' · ');
+  resumen.hidden = cuenta.length === 0;
+
+  for (const [clave, titulo] of GRUPOS_HOY) {
+    if (!grupos[clave].length) continue;
+    const bloque = document.createElement('section');
+    bloque.className = 'fich-grupo ' + clave;
+    const t = document.createElement('h3');
+    t.textContent = titulo + ' (' + grupos[clave].length + ')';
+    const rejilla = document.createElement('div');
+    rejilla.className = 'fich-equipo';
+    rejilla.append(...grupos[clave]);
+    bloque.append(t, rejilla);
+    cont.appendChild(bloque);
+  }
+
+  if (estado.length === 0) {
+    const vacio = document.createElement('span');
+    vacio.className = 'empty-note';
+    vacio.textContent = ctx.supervision
+      ? 'Todavía no hay nadie en el equipo. Pide al gestor que lo dé de alta desde Equipo.'
+      : 'Todavía no hay nadie en el equipo. Ve a la pestaña Equipo y añade al primer trabajador.';
+    cont.appendChild(vacio);
+  }
 
   /* Gente dada de baja. Ya no ficha, así que no pinta en "Hoy", pero su
      registro de jornada se conserva cuatro años y hay que poder sacarlo:
@@ -308,6 +374,12 @@ function actualizarEquipoHoy() {
       if (timer) timer.textContent = seg > 0 ? segAHMS(seg) : '';
       card.classList.remove('activo', 'rojo');
       card.classList.toggle('hecho', seg > 0);
+      // La hora de entrada puede pasar con la pantalla abierta
+      if (card.dataset.entra) {
+        const est = card.querySelector('.fe-estado');
+        const txt = textoSinFichar(card.dataset.entra);
+        if (est && est.innerHTML !== txt) est.innerHTML = txt;
+      }
     }
   }
 }

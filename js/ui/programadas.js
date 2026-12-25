@@ -1,6 +1,7 @@
-// Pestaña Semanas: registro completo agrupado por año y mes. v14
+// Pestaña Semanas: registro completo agrupado por año y mes. v15
 import { toast } from './toast.js';
 import { confirmar } from './confirmar.js';
+import { botonMenu } from './menu.js';
 import { ctx } from '../auth.js';
 import {
   listarSemanas, etiquetaSemana, fmtMomento, localAIso,
@@ -13,6 +14,8 @@ const $ = (id) => document.getElementById(id);
 const MESES = ['enero','febrero','marzo','abril','mayo','junio',
                'julio','agosto','septiembre','octubre','noviembre','diciembre'];
 let alEditar = null;
+// Años que se han plegado o desplegado a mano: se respeta al repintar
+const abiertos = new Map();
 
 export function initProgramadas(onEditar) { alEditar = onEditar; }
 
@@ -25,6 +28,13 @@ export async function abrirProgramadas() {
     cont.innerHTML = '';
     toast(err.message);
   }
+}
+
+function contador(n) {
+  const s = document.createElement('span');
+  s.className = 'grupo-num';
+  s.textContent = n + (n === 1 ? ' semana' : ' semanas');
+  return s;
 }
 
 function pintar(semanas) {
@@ -49,18 +59,29 @@ function pintar(semanas) {
     const cabAño = document.createElement('div');
     cabAño.className = 'grupo-cab grupo-cab-año';
     const tAño = document.createElement('h3');
+    const bAño = document.createElement('button');
+    bAño.type = 'button';
+    bAño.className = 'grupo-plegar';
+    bAño.textContent = año;
+    tAño.appendChild(bAño);
     const nAño = Object.values(porAño[año]).reduce((n, arr) => n + arr.length, 0);
-    tAño.textContent = año;
-    const subAño = document.createElement('span');
-    subAño.className = 'grupo-num';
-    subAño.textContent = nAño + (nAño === 1 ? ' semana' : ' semanas');
-    const delAño = document.createElement('button');
-    delAño.type = 'button'; delAño.className = 'btn small danger';
-    delAño.textContent = 'Borrar todo ' + año;
-    delAño.addEventListener('click', () =>
-      borrarRango(`${año}-01-01`, `${año}-12-31`, 'todo el año ' + año));
-    cabAño.append(tAño, subAño, delAño);
-    bloqueAño.appendChild(cabAño);
+    cabAño.append(tAño, contador(nAño),
+      botonMenu('Acciones del año ' + año, () => [{
+        texto: 'Borrar todo ' + año, peligro: true,
+        alElegir: () => borrarRango(`${año}-01-01`, `${año}-12-31`, 'todo el año ' + año),
+      }]));
+
+    const cuerpo = document.createElement('div');
+    const abierto = abiertos.has(año)
+      ? abiertos.get(año) : Number(año) >= new Date().getFullYear();
+    cuerpo.hidden = !abierto;
+    bAño.setAttribute('aria-expanded', String(abierto));
+    bAño.addEventListener('click', () => {
+      cuerpo.hidden = !cuerpo.hidden;
+      abiertos.set(año, !cuerpo.hidden);
+      bAño.setAttribute('aria-expanded', String(!cuerpo.hidden));
+    });
+    bloqueAño.append(cabAño, cuerpo);
 
     for (const mes of Object.keys(porAño[año]).sort((a, b) => b - a)) {
       const lista = porAño[año][mes];
@@ -68,21 +89,20 @@ function pintar(semanas) {
       cabMes.className = 'grupo-cab grupo-cab-mes';
       const tMes = document.createElement('h4');
       tMes.textContent = MESES[mes - 1];
-      const subMes = document.createElement('span');
-      subMes.className = 'grupo-num';
-      subMes.textContent = lista.length + (lista.length === 1 ? ' semana' : ' semanas');
-      const delMes = document.createElement('button');
-      delMes.type = 'button'; delMes.className = 'btn small';
-      delMes.textContent = 'Borrar mes';
       const ultimo = new Date(año, mes, 0).getDate();
-      delMes.addEventListener('click', () =>
-        borrarRango(`${año}-${String(mes).padStart(2,'0')}-01`,
-                    `${año}-${String(mes).padStart(2,'0')}-${ultimo}`,
-                    MESES[mes - 1] + ' de ' + año));
-      cabMes.append(tMes, subMes, delMes);
-      bloqueAño.appendChild(cabMes);
+      const menuMes = botonMenu('Acciones de ' + MESES[mes - 1] + ' de ' + año, () => [{
+        texto: 'Borrar mes', peligro: true,
+        alElegir: () => borrarRango(`${año}-${String(mes).padStart(2,'0')}-01`,
+                                    `${año}-${String(mes).padStart(2,'0')}-${ultimo}`,
+                                    MESES[mes - 1] + ' de ' + año),
+      }]);
+      cabMes.append(tMes, contador(lista.length), menuMes);
+      cuerpo.appendChild(cabMes);
 
-      for (const w of lista) bloqueAño.appendChild(fila(w));
+      const tarjetas = document.createElement('div');
+      tarjetas.className = 'week-cards';
+      for (const w of lista) tarjetas.appendChild(fila(w));
+      cuerpo.appendChild(tarjetas);
     }
     cont.appendChild(bloqueAño);
   }
@@ -97,94 +117,92 @@ function fila(w) {
   const f = document.createElement('div');
   f.className = 'week-row';
 
-  const izq = document.createElement('div');
-  izq.className = 'week-main';
   const t = document.createElement('div');
   t.className = 'week-title';
   t.textContent = etiquetaSemana(w.start_date);
-  const sub = document.createElement('div');
-  sub.className = 'week-sub';
-  sub.textContent = (w.publish_at
-      ? 'Programada para el ' + fmtMomento(w.publish_at, tz)
-        + (w.publish_at_manual ? ' · fecha propia' : '')
-      : 'Sin programar')
-    + (base === 'archivada' && modo === 'auto' ? ' · archivada, solo la ves tú' : '');
-  izq.append(t, sub);
 
-  // Dos indicadores separados: ojo (visibilidad) y chip (estado)
+  // Dos indicadores separados: chip (estado) y ojo (visibilidad)
   const marcas = document.createElement('div');
   marcas.className = 'week-marcas';
+
+  const chip = document.createElement('span');
+  chip.className = 'status-chip est-' + base;
+  chip.textContent = ETIQUETA_ESTADO[base];
 
   const ojo = document.createElement('span');
   ojo.className = 'ojo ' + (visible ? 'ojo-on' : 'ojo-off')
     + (modo !== 'auto' ? ' ojo-manual' : '');
   ojo.innerHTML = iconoOjo(visible) + '<span>' + textoVisibilidad(w) + '</span>';
 
-  const chip = document.createElement('span');
-  chip.className = 'status-chip est-' + base;
-  chip.textContent = ETIQUETA_ESTADO[base];
+  marcas.append(chip, ojo);
 
-  marcas.append(ojo, chip);
+  const sub = document.createElement('div');
+  sub.className = 'week-sub';
+  sub.textContent = !w.publish_at ? 'Sin fecha de publicación'
+    : (base === 'scheduled' ? 'Se publica el ' : 'Fecha de publicación: ')
+      + fmtMomento(w.publish_at, tz)
+      + (w.publish_at_manual ? ' · fecha propia' : '');
 
   const acciones = document.createElement('div');
   acciones.className = 'week-actions';
 
   const bEd = document.createElement('button');
   bEd.type = 'button'; bEd.className = 'btn small'; bEd.textContent = 'Editar';
+  bEd.setAttribute('aria-label', 'Editar ' + etiquetaSemana(w.start_date));
   bEd.addEventListener('click', () => alEditar && alEditar(w.start_date));
 
-  const bVis = document.createElement('button');
-  bVis.type = 'button'; bVis.className = 'btn small';
-  bVis.textContent = visible ? '🚫 Ocultar' : '👁 Mostrar';
-  bVis.addEventListener('click', async () => {
-    const modo = visible ? 'hidden' : 'shown';
-    const ok = await confirmar(
-      visible
-        ? 'Dejará de verse por el equipo. El contenido y la fecha programada se conservan.'
-        : 'Será visible para el equipo ahora mismo. La fecha programada se conserva.',
-      { textoOk: visible ? 'Ocultar' : 'Mostrar', peligro: visible });
-    if (!ok) return;
-    try { await setVisibilidad(w.id, modo); abrirProgramadas(); }
-    catch (err) { toast(err.message); }
-  });
-
-  const bAuto = document.createElement('button');
-  bAuto.type = 'button'; bAuto.className = 'btn small';
-  bAuto.textContent = '↺ Automático';
-  bAuto.hidden = (modo === 'auto');
-  bAuto.addEventListener('click', async () => {
-    try { await setVisibilidad(w.id, 'auto'); toast('Comportamiento automático'); abrirProgramadas(); }
-    catch (err) { toast(err.message); }
-  });
-
-  const bFecha = document.createElement('button');
-  bFecha.type = 'button'; bFecha.className = 'btn small'; bFecha.textContent = 'Cambiar fecha';
-  bFecha.addEventListener('click', () => abrirFecha(w, f));
-
-  const bDefecto = document.createElement('button');
-  bDefecto.type = 'button'; bDefecto.className = 'btn small';
-  bDefecto.textContent = 'Fecha por defecto';
-  bDefecto.hidden = !w.publish_at_manual;
-  bDefecto.addEventListener('click', async () => {
-    try { await programarSemana(w.id, null); toast('Vuelve a la regla por defecto'); abrirProgramadas(); }
-    catch (err) { toast(err.message); }
-  });
-
-  const bDel = document.createElement('button');
-  bDel.type = 'button'; bDel.className = 'del'; bDel.textContent = '✕';
-  bDel.title = 'Eliminar semana';
-  bDel.addEventListener('click', async () => {
-    const ok = await confirmar(
-      'Se eliminará ' + etiquetaSemana(w.start_date) + ' y todo su contenido. Esto no se puede deshacer.',
-      { textoOk: 'Eliminar', peligro: true });
-    if (!ok) return;
-    try { await borrarSemana(w.id); toast('Semana eliminada'); abrirProgramadas(); }
-    catch (err) { toast(err.message); }
-  });
-
-  acciones.append(bEd, bVis, bAuto, bFecha, bDefecto, bDel);
-  f.append(izq, marcas, acciones);
+  acciones.append(bEd, botonMenu('Más acciones de ' + etiquetaSemana(w.start_date),
+    () => menuSemana(w, f)));
+  f.append(t, marcas, sub, acciones);
   return f;
+}
+
+function menuSemana(w, f) {
+  const visible = esVisible(w);
+  const items = [{
+    texto: visible ? 'Ocultar al equipo' : 'Mostrar al equipo',
+    alElegir: () => cambiarVisible(w, visible),
+  }];
+  if (modoVisibilidad(w) !== 'auto') {
+    items.push({ texto: 'Volver a automático', alElegir: () => volverAuto(w) });
+  }
+  items.push({ texto: 'Cambiar fecha', alElegir: () => abrirFecha(w, f) });
+  if (w.publish_at_manual) {
+    items.push({ texto: 'Fecha por defecto', alElegir: () => fechaPorDefecto(w) });
+  }
+  items.push('separador',
+    { texto: 'Eliminar semana', peligro: true, alElegir: () => eliminar(w) });
+  return items;
+}
+
+async function cambiarVisible(w, visible) {
+  const ok = await confirmar(
+    visible
+      ? 'Dejará de verse por el equipo. El contenido y la fecha programada se conservan.'
+      : 'Será visible para el equipo ahora mismo. La fecha programada se conserva.',
+    { textoOk: visible ? 'Ocultar' : 'Mostrar', peligro: visible });
+  if (!ok) return;
+  try { await setVisibilidad(w.id, visible ? 'hidden' : 'shown'); abrirProgramadas(); }
+  catch (err) { toast(err.message); }
+}
+
+async function volverAuto(w) {
+  try { await setVisibilidad(w.id, 'auto'); toast('Comportamiento automático'); abrirProgramadas(); }
+  catch (err) { toast(err.message); }
+}
+
+async function fechaPorDefecto(w) {
+  try { await programarSemana(w.id, null); toast('Vuelve a la regla por defecto'); abrirProgramadas(); }
+  catch (err) { toast(err.message); }
+}
+
+async function eliminar(w) {
+  const ok = await confirmar(
+    'Se eliminará ' + etiquetaSemana(w.start_date) + ' y todo su contenido. Esto no se puede deshacer.',
+    { textoOk: 'Eliminar', peligro: true });
+  if (!ok) return;
+  try { await borrarSemana(w.id); toast('Semana eliminada'); abrirProgramadas(); }
+  catch (err) { toast(err.message); }
 }
 
 function abrirFecha(w, fila) {
@@ -194,6 +212,7 @@ function abrirFecha(w, fila) {
   caja.className = 'week-fecha';
   const inp = document.createElement('input');
   inp.type = 'datetime-local';
+  inp.setAttribute('aria-label', 'Fecha y hora de publicación');
   if (w.publish_at) {
     const d = new Date(w.publish_at);
     const p = (n) => String(n).padStart(2, '0');
@@ -205,12 +224,16 @@ function abrirFecha(w, fila) {
     if (!inp.value) { toast('Elige fecha y hora'); return; }
     try {
       await programarSemana(w.id, localAIso(inp.value));
-      toast('Fecha de publicación actualizada');
+      // Con visibilidad manual la fecha se guarda, pero no manda
+      const modo = modoVisibilidad(w);
+      toast(modo === 'auto' ? 'Fecha de publicación actualizada'
+        : 'Fecha guardada, pero sigue ' + (modo === 'hidden' ? 'oculta' : 'visible') + ' a mano');
       abrirProgramadas();
     } catch (err) { toast(err.message); }
   });
   caja.append(inp, b);
   fila.appendChild(caja);
+  inp.focus();
 }
 
 /* Borrado masivo con doble confirmación */

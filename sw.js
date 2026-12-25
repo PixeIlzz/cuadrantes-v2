@@ -5,7 +5,7 @@
    IMPORTANTE: este número y APP_VERSION en js/version.js son el mismo
    número y se suben juntos. Si divergen, Ajustes avisa de que el
    navegador está sirviendo código viejo. */
-const VERSION = 'v102';
+const VERSION = 'v103';
 const CACHE = 'cuadrantes-' + VERSION;
 
 const ARCHIVOS = [
@@ -67,13 +67,17 @@ const ARCHIVOS = [
   './js/ui/registro-arbol.js',
   './js/ui/mi-registro.js',
   './js/ui/correccion.js',
+  './js/ui/navegacion.js',
+  './js/ui/menu.js',
 ];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
       // addAll falla entero si un archivo falla; los añadimos uno a uno
-      .then((c) => Promise.allSettled(ARCHIVOS.map((a) => c.add(a))))
+      // cache:'reload' salta la caché HTTP (GitHub Pages da 10 min de validez)
+      .then((c) => Promise.allSettled(
+        ARCHIVOS.map((a) => c.add(new Request(a, { cache: 'reload' })))))
   );
 });
 
@@ -109,7 +113,12 @@ self.addEventListener('fetch', (e) => {
 
   e.respondWith((async () => {
     try {
-      const res = await fetch(req);
+      /* 'no-cache' obliga a revalidar con el servidor (un 304 es barato): sin
+         esto la caché HTTP puede juntar un index.html nuevo con JS viejo.
+         Quien ya pide 'reload' o 'no-store' se respeta. Vale también para las
+         navegaciones: al pasar opciones, su modo pasa a 'same-origin'. */
+      const cache = (req.cache === 'reload' || req.cache === 'no-store') ? req.cache : 'no-cache';
+      const res = await fetch(req, { cache });
       if (res && res.status === 200) {
         const copia = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copia));

@@ -10,6 +10,7 @@ import {
   setVisibilidad, semanaTerminada, avisarCambioSemana,
 } from '../data/semanas.js';
 import { confirmar, elegirOpcion } from './confirmar.js';
+import { abrirMenu } from './menu.js';
 import { descargarPNG, compartirPNG, imprimir } from './exportar.js';
 import { ctx } from '../auth.js';
 
@@ -225,6 +226,7 @@ async function cargar(startIso) {
     refrescarBannerCambios();
     actualizarAvisoPestana();
     renderGrid();
+    desplazarAHoy();
     pintarTiraSemanas();
   } catch (err) {
     toast(err.message);
@@ -233,9 +235,32 @@ async function cargar(startIso) {
   cargando = false;
 }
 
+const DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+
+/* La regla de publicación del negocio aplicada a la semana en edición. La
+   fecha que vale la calcula el servidor; esto solo sirve para explicarla. */
+function reglaPorDefecto() {
+  const pub = ctx.business.config.publish || {};
+  const wd = Number(pub.weekday ?? 0);
+  const hora = String(pub.time || '18:00').slice(0, 5);
+  const [y, m, d] = semana.start_date.split('-').map(Number);
+  const dia = sumarDias(semana.start_date, -((new Date(y, m - 1, d).getDay() - wd + 7) % 7));
+  // 'sv-SE' da 'aaaa-mm-dd hh:mm', comparable como texto, en la zona del negocio
+  const ahora = new Date()
+    .toLocaleString('sv-SE', { timeZone: pub.tz || 'Atlantic/Canary' }).slice(0, 16);
+  return {
+    nombre: DIAS[wd] + ' a las ' + hora,
+    cuando: 'el ' + DIAS[wd] + ' ' + fmtCorto(dia) + ' a las ' + hora,
+    futura: dia + ' ' + hora > ahora,
+  };
+}
+
 function pintarSelector() {
   $('wk-date').value = semana.start_date;
-  $('wk-label').textContent = etiquetaSemana(semana.start_date);
+  const etiqueta = etiquetaSemana(semana.start_date);
+  $('wk-label').textContent = etiqueta;
+  $('wk-titulo').setAttribute('aria-label', etiqueta + '. Elegir otra semana');
+  $('wk-hoy').hidden = semana.start_date === lunesDe(new Date());
   const base    = estadoBase(semana);
   const visible = esVisible(semana);
   const modo    = modoVisibilidad(semana);
@@ -252,80 +277,105 @@ function pintarSelector() {
     + (modo !== 'auto' ? ' ojo-manual' : '');
   ojo.title = modo === 'auto'
     ? 'Visibilidad automática según la fecha programada'
-    : 'Visibilidad fijada a mano. «↺ Automático» la devuelve a su comportamiento normal.';
+    : 'Visibilidad fijada a mano. «Volver a automático» la devuelve a su comportamiento normal.';
 
   const tz = (ctx.business.config.publish || {}).tz;
-  const info = $('wk-publish-info');
-  const pub = ctx.business.config.publish || {};
-  const DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
-  const reglaDefecto = DIAS[pub.weekday ?? 0] + ' a las ' + (pub.time || '18:00');
+  const fecha = semana.publish_at ? fmtMomento(semana.publish_at, tz) : '';
+  const propia = semana.publish_at_manual ? ' (fecha propia)' : '';
 
   let txt;
-  if (semana.publish_at) {
-    txt = 'Programada para el ' + fmtMomento(semana.publish_at, tz)
-        + (semana.publish_at_manual ? ' · fecha propia' : ' · regla por defecto');
+  if (modo === 'hidden') {
+    txt = 'Oculta a mano: no se verá aunque llegue su fecha.';
+  } else if (modo === 'shown') {
+    txt = 'Mostrada a mano, al margen de su fecha.';
+  } else if (base === 'archivada') {
+    txt = 'La semana ya terminó: solo la ves tú.';
+  } else if (base === 'scheduled') {
+    txt = 'Se publica el ' + fecha + propia + '.';
+  } else if (base === 'publicada') {
+    txt = 'Publicada el ' + fecha + propia + '.';
   } else {
-    txt = 'Sin programar. Con «Programar» se publicaría el ' + reglaDefecto + '.';
+    txt = 'Sin programar. Por defecto: ' + reglaPorDefecto().nombre + '.';
   }
-  if (modo === 'hidden')          txt += ' · Oculta a mano: no se mostrará aunque llegue su fecha.';
-  else if (modo === 'shown')      txt += ' · Mostrada a mano: visible al margen de su fecha.';
-  else if (base === 'archivada')  txt += ' · La semana ya terminó: archivada, solo la ves tú.';
-  info.textContent = txt;
+  $('wk-publish-info').textContent = txt;
 
-  $('btn-mostrar').hidden = visible;
-  $('btn-ocultar').hidden = !visible;
-  $('btn-auto').hidden = (modo === 'auto');
-
-  if (semana.publish_at) {
-    const d = new Date(semana.publish_at);
-    const p = (n) => String(n).padStart(2, '0');
-    $('wk-manual').value =
-      `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-  } else {
-    $('wk-manual').value = '';
-  }
+  const bp = $('btn-publicar');
+  bp.textContent = visible ? 'Publicación' : 'Publicar';
+  bp.classList.toggle('primary', !visible);
 }
 
 /* ---------- Tira de trabajadores ---------- */
+/* Para lo que no es un <button> pero se pulsa: Enter y Espacio valen como clic */
+function comoBoton(el, clave, etiqueta = '') {
+  el.setAttribute('role', 'button');
+  el.tabIndex = 0;
+  el.dataset.foco = clave;
+  if (etiqueta) el.setAttribute('aria-label', etiqueta);
+  el.addEventListener('keydown', (e) => {
+    if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    /* Si la tecla siguiera subiendo, el diálogo que abra este mismo clic la
+       recibiría como un «Sí». */
+    e.stopPropagation();
+    if (!e.repeat) el.click();
+  });
+}
+
+/* Repintar destruye los nodos: se apunta dónde estaban el foco y el
+   desplazamiento para dejarlos como estaban. */
+function conservar(caja, desplaza, pintar) {
+  const x = desplaza.scrollLeft;
+  const foco = caja.contains(document.activeElement)
+    ? document.activeElement.dataset.foco : null;
+  pintar();
+  desplaza.scrollLeft = x;
+  if (!foco) return;
+  const el = [...caja.querySelectorAll('[data-foco]')].find((n) => n.dataset.foco === foco);
+  if (el) el.focus({ preventScroll: true });
+}
+
 function renderStrip() {
   const strip = $('worker-strip');
+  conservar(strip, strip, () => pintarTrabajadores(strip));
+}
+
+function tarjeta(id, clases, html) {
+  const card = document.createElement('div');
+  card.className = 'worker-card' + clases + (selectedId === id ? ' selected' : '');
+  card.innerHTML = html;
+  card.draggable = true;
+  card.addEventListener('click', () => toggleSelect(id));
+  card.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', id));
+  comoBoton(card, id);
+  card.setAttribute('aria-pressed', selectedId === id ? 'true' : 'false');
+  return card;
+}
+
+function pintarTrabajadores(strip) {
   strip.innerHTML = '';
 
-  const all = document.createElement('div');
-  all.className = 'worker-card all-card' + (selectedId === ALL_ID ? ' selected' : '');
-  all.innerHTML = '<div class="w-name">TODOS</div><div class="w-hours">Sin límite</div>';
-  all.draggable = true;
-  all.addEventListener('click', () => toggleSelect(ALL_ID));
-  all.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', ALL_ID));
-  strip.appendChild(all);
-
-  const closed = document.createElement('div');
-  closed.className = 'worker-card closed-card' + (selectedId === CLOSED_ID ? ' selected' : '');
-  closed.innerHTML = '<div class="w-name">CERRADO</div><div class="w-hours">No se abre</div>';
-  closed.draggable = true;
-  closed.addEventListener('click', () => toggleSelect(CLOSED_ID));
-  closed.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', CLOSED_ID));
-  strip.appendChild(closed);
+  strip.appendChild(tarjeta(ALL_ID, ' all-card',
+    '<div class="w-name">TODOS</div><div class="w-hours">Sin límite</div>'));
+  strip.appendChild(tarjeta(CLOSED_ID, ' closed-card',
+    '<div class="w-name">CERRADO</div><div class="w-hours">No se abre</div>'));
 
   // Solo gente de alta: a quien está de baja no se le asignan turnos nuevos
   for (const w of equipo.filter((x) => x.active !== false)) {
     const used = usedShifts(w.id);
     const vac = vacInWeek(w);
-    const card = document.createElement('div');
-    card.className = 'worker-card'
-      + (selectedId === w.id ? ' selected' : '')
-      + (used > w.weekly_shifts ? ' over' : used === w.weekly_shifts ? ' full' : '')
-      + (vac ? ' vac' : '');
     const pct = Math.min(100, Math.round(used / w.weekly_shifts * 100));
-    card.innerHTML =
+    const textoVac = vac
+      ? fmtCorto(vac.start_date) + ' – ' + fmtCorto(vac.end_date)
+        + (vac.note ? ' · ' + vac.note : '')
+      : '';
+    const card = tarjeta(w.id,
+      (used > w.weekly_shifts ? ' over' : used === w.weekly_shifts ? ' full' : '')
+        + (vac ? ' vac' : ''),
       '<div class="w-name">' + esc(w.name) + '</div>' +
       '<div class="w-hours">' + used + ' / ' + w.weekly_shifts + ' turnos' + (used > w.weekly_shifts ? ' ⚠' : '') + '</div>' +
-      (vac ? '<div class="w-vac">🏖 ' + fmtCorto(vac.start_date) + ' – ' + fmtCorto(vac.end_date)
-             + (vac.note ? ' · ' + esc(vac.note) : '') + '</div>' : '') +
-      '<div class="w-bar"><i style="width:' + pct + '%"></i></div>';
-    card.draggable = true;
-    card.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', w.id));
-    card.addEventListener('click', () => toggleSelect(w.id));
+      (vac ? '<div class="w-vac">🏖 ' + esc(textoVac) + '</div>' : '') +
+      '<div class="w-bar"><i style="width:' + pct + '%"></i></div>');
+    card.title = w.name + (vac ? ' · vacaciones ' + textoVac : '');
     strip.appendChild(card);
   }
 }
@@ -338,7 +388,23 @@ function toggleSelect(id) {
 /* ---------- Grid ---------- */
 function renderGrid() {
   const grid = $('grid');
+  conservar(grid, grid.parentElement, () => pintarColumnas(grid));
+}
+
+/* Al cargar una semana: a la columna de hoy, o al principio si no la tiene */
+function desplazarAHoy() {
+  const caja = $('grid').parentElement;
+  caja.scrollLeft = 0;
+  const col = $('grid').querySelector('.day-col.hoy');
+  if (col) {
+    caja.scrollLeft = col.getBoundingClientRect().left - caja.getBoundingClientRect().left;
+  }
+}
+
+function pintarColumnas(grid) {
   grid.innerHTML = '';
+  const hoy = hoyIso();
+  const hayHoy = !!semana && semana.start_date <= hoy && hoy <= sumarDias(semana.start_date, 6);
   for (const d of DAYS) {
     const col = document.createElement('div');
     col.className = 'day-col' + (d.night ? ' night' : '');
@@ -349,7 +415,15 @@ function renderGrid() {
     const name = document.createElement('div');
     name.className = 'day-name';
     name.textContent = d.label + (selVacDay ? ' 🏖' : '');
+    if (hayHoy && dateForDay(d.id) === hoy) {
+      col.classList.add('hoy');
+      const marca = document.createElement('span');
+      marca.className = 'solo-lector';
+      marca.textContent = ' (hoy)';
+      name.appendChild(marca);
+    }
     col.appendChild(name);
+    const dia = d.label.toLowerCase();
 
     // Horario aproximado del turno (se configura en Ajustes → Días y columnas)
     if (d.desde && d.hasta) {
@@ -364,6 +438,8 @@ function renderGrid() {
       nd.className = 'day-note';
       const ta = document.createElement('textarea');
       ta.placeholder = 'Nota…';
+      ta.setAttribute('aria-label', 'Nota del ' + dia);
+      ta.dataset.foco = 'nota|' + d.id;
       const valor = notas ? notas[d.id] : null;
       ta.value = (valor === null || valor === undefined) ? '' : String(valor);
       ta.maxLength = 200;
@@ -384,6 +460,7 @@ function renderGrid() {
       chip.className = 'chip closed-chip all-day-chip';
       chip.title = 'Quitar el cerrado';
       chip.innerHTML = '<span>CERRADO</span><span class="x">✕</span>';
+      comoBoton(chip, 'col|' + d.id, 'Quitar el cerrado del ' + dia);
       chip.addEventListener('click', (ev) => {
         ev.stopPropagation();
         cerrados.delete(d.id);
@@ -410,6 +487,9 @@ function renderGrid() {
       const chip = document.createElement('div');
       chip.className = 'chip all-chip all-day-chip';
       chip.innerHTML = '<span>TODOS</span><span class="x">✕</span>';
+      comoBoton(chip, 'col|' + d.id, selectedId === CLOSED_ID
+        ? 'Marcar como cerrado el ' + dia
+        : 'Quitar a TODOS del ' + dia);
       chip.addEventListener('click', (ev) => {
         ev.stopPropagation();
         if (selectedId === CLOSED_ID) { cerrarColumna(d.id); return; }
@@ -447,6 +527,18 @@ function renderGrid() {
 
       const zone = document.createElement('div');
       zone.className = 'drop-zone' + (selectedId ? ' armed' : '');
+      /* Con alguien elegido la celda entera es el botón (tocar un nombre hace
+         lo mismo que tocar el hueco); sin nadie, el botón es cada nombre. */
+      if (selectedId) {
+        const quien = selectedId === ALL_ID ? 'a TODOS'
+          : selectedId === CLOSED_ID ? null
+          : 'a ' + ((workerById(selectedId) || {}).name || '');
+        comoBoton(zone, 'zona|' + d.id + '|' + r.id, quien
+          ? 'Poner ' + quien + ' en ' + r.label + ', ' + dia
+            + (list.length ? '. Ahora: ' + list.map((id) =>
+              id === ALL_ID ? 'TODOS' : (workerById(id) || {}).name || '?').join(', ') : '')
+          : 'Marcar como cerrado el ' + dia);
+      }
 
       list.forEach((id, idx) => {
         const isAll = id === ALL_ID;
@@ -457,6 +549,11 @@ function renderGrid() {
           + (selectedId === id ? ' hl' : '') + (chipVac ? ' chip-vac' : '');
         chip.innerHTML = '<span>' + (chipVac ? '🏖 ' : '')
           + (isAll ? 'TODOS' : esc(w ? w.name : '?')) + '</span><span class="x">✕</span>';
+        chip.title = isAll ? 'TODOS' : (w ? w.name : '?');
+        if (!selectedId) {
+          comoBoton(chip, 'chip|' + d.id + '|' + r.id + '|' + id,
+            'Quitar a ' + (isAll ? 'TODOS' : w ? w.name : '?') + ' de ' + r.label + ', ' + dia);
+        }
         chip.addEventListener('click', (ev) => {
           ev.stopPropagation();
           if (selectedId) assign(d.id, r.id, selectedId);
@@ -604,12 +701,10 @@ async function pintarTiraSemanas() {
     if (semana) fechas.add(semana.start_date);
 
     const lista = [...fechas].sort();
-    const hoy = hoyIso();
 
     box.innerHTML = '';
     for (const iso of lista) {
       const w = porFecha[iso];
-      const pasada = sumarDias(iso, 6) < hoy;
       const base = w ? estadoBase(w) : 'nueva';
       const visible = w ? esVisible(w) : false;
       const modo = w ? modoVisibilidad(w) : 'auto';
@@ -628,11 +723,16 @@ async function pintarTiraSemanas() {
         base === 'nueva' ? 'Sin crear' : ETIQUETA_ESTADO[base];
       b.classList.add(visible ? 'chip-visible' : 'chip-oculta');
       b.title = etiquetaSemana(iso) + (w ? ' · ' + textoVisibilidad(w) : ' · sin crear');
+      if (semana && iso === semana.start_date) b.setAttribute('aria-current', 'true');
       b.addEventListener('click', () => cargar(iso));
       box.appendChild(b);
     }
     const activa = box.querySelector('.wk-actual');
-    if (activa) activa.scrollIntoView({ block: 'nearest', inline: 'center' });
+    // Solo en horizontal: scrollIntoView movería también la página
+    if (activa) {
+      const a = activa.getBoundingClientRect(), c = box.getBoundingClientRect();
+      box.scrollLeft += a.left - c.left - (c.width - a.width) / 2;
+    }
   } catch (err) {
     console.warn('Tira de semanas:', err.message);
   }
@@ -741,35 +841,186 @@ async function accionAuto() {
     'Automático');
 }
 
-async function accionProgramar() {
-  if (!(await confirmarMinimos('Programar'))) return;
+/* Con la visibilidad fijada a mano, guardar solo la fecha no cambiaría nada:
+   manda lo manual. Se explica el efecto real antes de volver a automático. */
+async function confirmarSalirDeManual({ cuando, futura }) {
+  const modo = modoVisibilidad(semana);
+  if (modo === 'auto') return true;
+  let msg;
+  if (semanaTerminada(semana.start_date)) {
+    msg = 'Esta semana está ' + (modo === 'hidden' ? 'oculta' : 'mostrada') + ' a mano y ya terminó. '
+      + 'Si sigues, se guarda la fecha y vuelve a automático: quedará archivada y el equipo no la verá.';
+  } else if (modo === 'hidden') {
+    msg = 'Esta semana está oculta a mano: guardar solo la fecha no la publicaría. '
+      + 'Si sigues, vuelve a automático y el equipo la verá '
+      + (futura ? 'cuando llegue la fecha: ' + cuando + '.' : 'ahora mismo, porque esa fecha ya pasó.');
+  } else if (futura) {
+    msg = 'Ahora la ve el equipo porque la mostraste a mano. Si sigues, vuelve a automático y '
+      + 'dejará de verla hasta la fecha: ' + cuando + '.';
+  } else {
+    msg = 'Esta semana está mostrada a mano. Si sigues, vuelve a automático; el equipo la seguirá '
+      + 'viendo, porque esa fecha ya pasó.';
+  }
+  return confirmar(msg, { textoOk: 'Programar' });
+}
+
+/* manualIso null = regla por defecto */
+async function programar(manualIso, aviso) {
+  const salirDeManual = modoVisibilidad(semana) !== 'auto';
   try {
     await guardarYa();
-    const at = await programarSemana(semana.id, null);
+    const at = await programarSemana(semana.id, manualIso);
     semana.publish_at = at;
-    semana.publish_at_manual = false;
+    semana.publish_at_manual = manualIso !== null;
     semana.status = new Date(at) <= new Date() ? 'published' : 'scheduled';
-    pintarSelector();
-    const tz = (ctx.business.config.publish || {}).tz;
-    toast('Se publicará el ' + fmtMomento(at, tz));
-    pintarTiraSemanas();
+    if (salirDeManual) {
+      await setVisibilidad(semana.id, 'auto');
+      semana.visibility = 'auto';
+    }
+    toast(aviso(at));
   } catch (err) { toast(err.message); }
+  pintarSelector();
+  pintarTiraSemanas();
+}
+
+async function accionProgramar() {
+  if (!(await confirmarMinimos('Programar'))) return;
+  if (!(await confirmarSalirDeManual(reglaPorDefecto()))) return;
+  const tz = (ctx.business.config.publish || {}).tz;
+  await programar(null, (at) => 'Se publicará el ' + fmtMomento(at, tz));
+}
+
+/* Diálogo de fecha y hora. Resuelve con el valor del campo, o null si cancela. */
+function pedirFecha(valorInicial) {
+  return new Promise((resolve) => {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    const caja = document.createElement('form');
+    caja.className = 'modal modal-form';
+    caja.innerHTML =
+      '<label class="modal-campo"><span class="modal-et">Fecha y hora de publicación de esta semana</span>'
+      + '<input type="datetime-local" class="modal-input" required></label>'
+      + '<div class="row"><button type="button" class="btn">Cancelar</button>'
+      + '<button type="submit" class="btn primary">Guardar</button></div>';
+    const inp = caja.querySelector('input');
+    inp.value = valorInicial;
+
+    function cerrar(v) {
+      document.removeEventListener('keydown', porTeclado);
+      bg.remove();
+      resolve(v);
+    }
+    function porTeclado(e) { if (e.key === 'Escape') cerrar(null); }
+    caja.addEventListener('submit', (e) => { e.preventDefault(); cerrar(inp.value); });
+    caja.querySelector('button[type=button]').addEventListener('click', () => cerrar(null));
+    bg.addEventListener('click', (e) => { if (e.target === bg) cerrar(null); });
+    document.addEventListener('keydown', porTeclado);
+
+    bg.appendChild(caja);
+    document.body.appendChild(bg);
+    inp.focus();
+  });
 }
 
 async function accionFechaManual() {
-  const valor = $('wk-manual').value;
+  let inicial = '';
+  if (semana.publish_at) {
+    const d = new Date(semana.publish_at);
+    const p = (n) => String(n).padStart(2, '0');
+    inicial = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  const valor = await pedirFecha(inicial);
+  if (valor === null) return;
   if (!valor) { toast('Elige fecha y hora'); return; }
   if (!(await confirmarMinimos('Programar'))) return;
-  try {
-    await guardarYa();
-    const at = await programarSemana(semana.id, localAIso(valor));
-    semana.publish_at = at;
-    semana.publish_at_manual = true;
-    semana.status = new Date(at) <= new Date() ? 'published' : 'scheduled';
-    pintarSelector();
-    toast('Publicación fijada para esta semana');
-    pintarTiraSemanas();
-  } catch (err) { toast(err.message); }
+  const iso = localAIso(valor);
+  const tz = (ctx.business.config.publish || {}).tz;
+  if (!(await confirmarSalirDeManual(
+    { cuando: fmtMomento(iso, tz), futura: new Date(iso) > new Date() }))) return;
+  await programar(iso, () => 'Publicación fijada para esta semana');
+}
+
+/* ---------- Menús y leyenda ---------- */
+function menuPublicacion() {
+  if (!semana) return;
+  const visible = esVisible(semana);
+  const modo = modoVisibilidad(semana);
+  const items = [];
+  if (!visible) {
+    items.push({ texto: 'Publicar ahora',
+      nota: 'El equipo la ve desde este momento.', alElegir: accionMostrar });
+  }
+  items.push({ texto: 'Publicar el ' + reglaPorDefecto().nombre,
+    nota: 'La regla por defecto: se verá sola al llegar ese momento.', alElegir: accionProgramar });
+  items.push({ texto: 'Elegir fecha y hora…',
+    nota: 'Solo para esta semana.', alElegir: accionFechaManual });
+  if (visible) {
+    items.push({ texto: 'Ocultar al equipo',
+      nota: 'Deja de verla. No se borra nada.', alElegir: accionOcultar });
+  }
+  if (modo !== 'auto') {
+    items.push({ texto: 'Volver a automático',
+      nota: 'Vuelve a mandar la fecha programada.', alElegir: accionAuto });
+  }
+  abrirMenu($('btn-publicar'), items, { titulo: 'Publicación' });
+}
+
+function menuAcciones() {
+  if (!semana) return;
+  abrirMenu($('btn-acciones'), [
+    { texto: 'Copiar de otra semana…', alElegir: accionCopiarDe },
+    { texto: 'Vaciar semana', peligro: true, alElegir: accionVaciar },
+    'separador',
+    { texto: 'Descargar imagen (PNG)', alElegir: () => descargarPNG(datosParaExportar()) },
+    { texto: 'Compartir', nota: 'WhatsApp u otras apps.', alElegir: accionCompartir },
+    { texto: 'Imprimir', alElegir: () => imprimir(datosParaExportar()) },
+    'separador',
+    { texto: 'Qué significan los colores', alElegir: mostrarLeyenda },
+  ]);
+}
+
+function mostrarLeyenda() {
+  const ancla = $('btn-acciones');
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  const caja = document.createElement('div');
+  caja.className = 'modal modal-leyenda';
+  caja.setAttribute('role', 'dialog');
+  caja.setAttribute('aria-modal', 'true');
+  caja.setAttribute('aria-label', 'Qué significan los colores');
+  const lista = (titulo, filas) => '<h3>' + titulo + '</h3><ul>' + filas.map(([cls, txt]) =>
+    '<li><i class="ley ' + cls + '" aria-hidden="true"></i>' + txt + '</li>').join('') + '</ul>';
+  caja.innerHTML =
+    lista('Semanas', [
+      ['est-draft', 'Borrador: sin fecha de publicación'],
+      ['est-scheduled', 'Programada: se publicará sola'],
+      ['est-publicada', 'Publicada'],
+      ['est-archivada', 'Archivada: ya terminó'],
+      ['est-nueva', 'Sin crear'],
+    ]) +
+    '<p>El ojo indica si la ve el equipo; tachado, no la ve. Un borde interior marca '
+    + 'que la visibilidad se fijó a mano.</p>' +
+    lista('Trabajadores', [
+      ['ley-over', 'Tiene turnos de más'],
+      ['ley-full', 'En gris: turnos completos'],
+      ['ley-vac', 'Vacaciones esta semana (🏖)'],
+    ]) +
+    '<div class="row"><button type="button" class="btn primary">Entendido</button></div>';
+  const ok = caja.querySelector('button');
+
+  function cerrar() {
+    document.removeEventListener('keydown', porTeclado);
+    bg.remove();
+    ancla.focus({ preventScroll: true });
+  }
+  function porTeclado(e) { if (e.key === 'Escape') cerrar(); }
+  ok.addEventListener('click', cerrar);
+  bg.addEventListener('click', (e) => { if (e.target === bg) cerrar(); });
+  document.addEventListener('keydown', porTeclado);
+
+  bg.appendChild(caja);
+  document.body.appendChild(bg);
+  ok.focus();
 }
 
 async function accionCopiarDe() {
@@ -809,27 +1060,30 @@ async function accionCopiarDe() {
 export function initCuadrante() {
   $('wk-prev').addEventListener('click', () => cargar(sumarDias(semana.start_date, -7)));
   $('wk-next').addEventListener('click', () => cargar(sumarDias(semana.start_date, 7)));
+  $('wk-hoy').addEventListener('click', () => cargar(lunesDe(new Date())));
+  $('wk-titulo').addEventListener('click', () => {
+    const inp = $('wk-date');
+    try { inp.showPicker(); }
+    catch (_) { inp.focus(); inp.click(); }
+  });
   $('wk-date').addEventListener('change', () => {
     const v = $('wk-date').value;
     if (!v) return;
     const [y, m, d] = v.split('-').map(Number);
     cargar(lunesDe(new Date(y, m - 1, d)));
   });
-  $('btn-mostrar').addEventListener('click', accionMostrar);
-  $('btn-ocultar').addEventListener('click', accionOcultar);
-  $('btn-auto').addEventListener('click', accionAuto);
-  $('btn-programar').addEventListener('click', accionProgramar);
-  $('btn-manual').addEventListener('click', accionFechaManual);
-  $('btn-copiar').addEventListener('click', accionCopiarDe);
-  $('btn-vaciar').addEventListener('click', accionVaciar);
+  $('btn-publicar').addEventListener('click', menuPublicacion);
+  $('btn-acciones').addEventListener('click', menuAcciones);
   $('btn-avisar-cambios').addEventListener('click', accionAvisarCambios);
-  $('btn-png').addEventListener('click', () => descargarPNG(datosParaExportar()));
-  $('btn-compartir').addEventListener('click', accionCompartir);
-  $('btn-imprimir').addEventListener('click', () => imprimir(datosParaExportar()));
 }
 
-export async function abrirCuadrante(startIso = null) {
-  if (startIso) { await cargar(startIso); return; }
-  if (semana) { await cargar(semana.start_date); return; }
-  await cargar(lunesDe(new Date()));
+/* En fila: «Editar» desde «Todas las semanas» llama dos veces seguidas (al
+   cambiar de pestaña y con la semana elegida) y cargar() descarta la segunda
+   si la primera sigue en marcha. */
+let cola = Promise.resolve();
+export function abrirCuadrante(startIso = null) {
+  cola = cola
+    .then(() => cargar(startIso || (semana ? semana.start_date : lunesDe(new Date()))))
+    .catch((err) => toast(err.message));
+  return cola;
 }
