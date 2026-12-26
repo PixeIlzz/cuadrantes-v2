@@ -1,5 +1,5 @@
 // Sesión y contexto. v7
-import { sb } from './supabase.js';
+import { sb, alPerderSesion } from './supabase.js';
 
 /* supervision: el encargado (migración 58) ve las pantallas de equipo en
    SOLO LECTURA. Los módulos que pintan botones de escritura lo consultan. */
@@ -20,8 +20,11 @@ export async function getSession() {
   return data.session;
 }
 
+/* Solo este dispositivo. Por defecto supabase-js cierra TODOS: al salir en el
+   ordenador, el móvil se quedaba abierto con una sesión ya anulada. */
 export async function signOut() {
-  try { await sb.auth.signOut(); } catch (_) {}
+  alPerderSesion(null);   // salir a propósito no es perder la sesión
+  try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {}
   try {
     const k = Object.keys(localStorage).find(
       (x) => x.startsWith('sb-') && x.endsWith('-auth-token'));

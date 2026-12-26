@@ -1,6 +1,6 @@
 // Arranque, login y navegación por pestañas. v7
 import { ctx, signIn, signUp, signOut, getSession, pedirRecuperacion, cambiarPassword, cambiarEmail, alRecuperarPassword, codigoPendiente, limpiarCodigoPendiente } from './auth.js';
-import { sb } from './supabase.js';
+import { sb, alPerderSesion } from './supabase.js';
 import { toast } from './ui/toast.js';
 import { initPWA } from './pwa.js';
 import { pintarVersion } from './ui/version.js';
@@ -152,12 +152,27 @@ function soloFormulario(id) {
   }
 }
 
+const CLAVE_CADUCADA = 'staffpoint-sesion-caducada';
+
+/* Se recarga, igual que al cerrar sesión, para no dejar en pantalla datos
+   de una sesión que ya no existe. El motivo se cuenta en el acceso. */
+alPerderSesion(() => {
+  try { sessionStorage.setItem(CLAVE_CADUCADA, '1'); } catch (_) {}
+  location.reload();
+});
+
 function mostrarLogin() {
   soloFormulario('form-login');
   $('vista-login').hidden = false;
   $('vista-app').hidden = true;
   $('cargando').hidden = true;
   pinta('', '#5a6478');
+  try {
+    if (sessionStorage.getItem(CLAVE_CADUCADA)) {
+      sessionStorage.removeItem(CLAVE_CADUCADA);
+      pinta('Tu sesión ha caducado. Vuelve a entrar.', '#5a6478');
+    }
+  } catch (_) {}
 }
 
 /* Pantalla de "tienes cuenta pero todavía no tienes negocio" */

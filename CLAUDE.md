@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-12-25 · v104 · migración SQL 60
+**Última actualización:** 2026-12-26 · v105 · migración SQL 60
 
 ---
 
@@ -459,6 +459,14 @@ tenía el fichaje apagado, porque la política lo condiciona a
 porque no hay nada son indistinguibles desde fuera. Para decisiones
 destructivas, contar en una función `SECURITY DEFINER`.
 
+**«permission denied for table workers» = petición sin sesión** (v105). Si la
+sesión se pierde con la app abierta, supabase-js manda las peticiones con la
+clave pública y Postgres contesta como a un anónimo: parece un fallo de permisos
+y no lo es. `js/supabase.js` corta esas peticiones: si la sesión sigue guardada
+fue la red y se pide reintentar; si no, se vuelve al acceso con el motivo. Y
+«Cerrar sesión» usa `scope: 'local'`: por defecto supabase-js cerraba la sesión
+en **todos** los dispositivos de esa cuenta.
+
 **Cambiar el tipo de retorno de una función** exige `DROP FUNCTION` antes;
 `CREATE OR REPLACE` falla.
 
@@ -505,8 +513,8 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v104 |
-| Service worker (`sw.js` → `VERSION`) | v104 |
+| App (`js/version.js` → `APP_VERSION`) | v105 |
+| Service worker (`sw.js` → `VERSION`) | v105 |
 | Migración SQL | 60 (**todas ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 
