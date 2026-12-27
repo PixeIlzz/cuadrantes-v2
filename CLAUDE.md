@@ -4,7 +4,7 @@
 > **Actualizar al cerrar cada tanda de trabajo**: versiones, migración SQL, módulos
 > tocados y la lista de pendientes.
 
-**Última actualización:** 2026-12-26 · v105 · migración SQL 60
+**Última actualización:** 2026-12-27 · v106 · migración SQL 60
 
 ---
 
@@ -488,6 +488,12 @@ minutos.
 capas nuevas encima — hay que **editar esa capa**. Acumular bloques al final ya
 provocó que reglas se pisaran y componentes enteros se vieran rotos.
 
+**La muesca del iPhone solo existe en el iPhone.** `env(safe-area-inset-top)`
+vale 0 en el ordenador y en muchos Android, así que lo que dependa de ella
+parece correcto y se rompe allí: en la v103 una sombra de ese alto tapó la tira
+de semanas (arreglado en la v106 con `.tapa-muesca`). Al tocar algo fijo arriba,
+probarlo simulando el margen: `Emulation.setSafeAreaInsetsOverride` por CDP.
+
 **Despliegue en GitHub.** Arrastrar y soltar **no reemplaza subcarpetas**: hay que
 borrar `js/` entera y subir la nueva, o quedan archivos viejos mezclados (causa
 habitual de errores de "export no encontrado").
@@ -513,8 +519,8 @@ inmutabilidad y trazabilidad — de ahí `time_entry_audit`.
 
 | Elemento | Versión |
 |---|---|
-| App (`js/version.js` → `APP_VERSION`) | v105 |
-| Service worker (`sw.js` → `VERSION`) | v105 |
+| App (`js/version.js` → `APP_VERSION`) | v106 |
+| Service worker (`sw.js` → `VERSION`) | v106 |
 | Migración SQL | 60 (**todas ejecutadas**) |
 | Baseline del esquema | `sql/000_baseline/` (volcado 2026-08-18) |
 

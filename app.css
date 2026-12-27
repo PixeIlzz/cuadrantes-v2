@@ -2546,7 +2546,14 @@ html[data-tema="oscuro"] .segmentado button[aria-current]{background:var(--line)
 /* Tira de trabajadores: fija arriba mientras se baja por la rejilla */
 #tab-cuadrante .worker-strip{
   top:env(safe-area-inset-top,0px);padding:6px 3px;margin-bottom:8px;gap:6px;
-  box-shadow:0 calc(-1 * env(safe-area-inset-top,0px)) 0 var(--paper);
+}
+/* Tapa el hueco de la muesca cuando la tira ya está fija arriba. En reposo
+   queda DETRÁS de la tira. No vale una sombra en la propia tira: se pinta
+   siempre, y en iPhone tapaba la tira de semanas. */
+.tapa-muesca{
+  position:sticky;top:0;z-index:29;background:var(--paper);
+  height:env(safe-area-inset-top,0px);
+  margin-bottom:calc(-1 * env(safe-area-inset-top,0px));
 }
 #tab-cuadrante .worker-card{padding:5px 10px;min-width:96px}
 #tab-cuadrante .worker-card :is(.w-name){font-size:.9rem;max-width:160px;overflow:hidden;text-overflow:ellipsis}
